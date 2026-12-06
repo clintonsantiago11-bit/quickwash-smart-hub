@@ -8,11 +8,13 @@
 
 :root {
   /* Light Theme (Muted/Soft) */
-  --bg-base: #E2E8F0;
-  --bg-elevated: #F8FAFC;
+  color-scheme: light;
+  --bg-base: #F1F5F9;
+  --bg-elevated: #FFFFFF;
   --bg-input: #F1F5F9;
   --bg-hover: #E2E8F0;
-  --border: rgba(15, 23, 42, 0.08);
+  --border: #B9C7D6;
+  --divider: #CDD8E4;
   --text-primary: #1E293B;
   --text-secondary: #475569;
   --text-muted: #64748B;
@@ -29,11 +31,13 @@
 
 .dark {
   /* Dark Theme */
+  color-scheme: dark;
   --bg-base: #020617;
   --bg-elevated: #0F172A;
   --bg-input: #1E293B;
   --bg-hover: #334155;
-  --border: rgba(255, 255, 255, 0.08);
+  --border: rgba(255, 255, 255, 0.12);
+  --divider: #334155;
   --text-primary: #F8FAFC;
   --text-secondary: #CBD5E1;
   --text-muted: #64748B;

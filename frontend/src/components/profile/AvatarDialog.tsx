@@ -1,7 +1,7 @@
 'use client';
 
 import { Camera, Check, X, Loader2 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 
 interface AvatarDialogProps {
   /** The File selected by the operator (not yet uploaded). */
@@ -10,6 +10,7 @@ interface AvatarDialogProps {
   previewUrl: string | null;
   /** Whether an upload is in flight. */
   uploading: boolean;
+  error?: string;
   /** Commit the selected file to the server. */
   onSave: (file: File) => Promise<void>;
   /** Discard the selection and close the dialog. */
@@ -22,69 +23,44 @@ export default function AvatarDialog({
   file,
   previewUrl,
   uploading,
+  error,
   onSave,
   onCancel,
   onClose,
 }: AvatarDialogProps) {
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const [dismissTimeout, setDismissTimeout] = useState<number | null>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
 
-  // Clicking the backdrop closes the dialog.
   useEffect(() => {
-    const handleClick = (event: MouseEvent) => {
-      if (dialogRef.current && !dialogRef.current.contains(event.target as Node)) {
-        onClose();
-      }
-    };
-    document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
-  }, [onClose]);
+    dialogRef.current?.showModal();
+  }, []);
 
-  // Escape closes the dialog.
-  useEffect(() => {
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', handleKey);
-    return () => document.removeEventListener('keydown', handleKey);
-  }, [onClose]);
-
-  // Auto-revoke the object URL when the dialog unmounts or preview changes.
   useEffect(() => {
     return () => {
       if (previewUrl) URL.revokeObjectURL(previewUrl);
     };
   }, [previewUrl]);
 
-  const handleSave = async () => {
-    if (!file) return;
-    setDismissTimeout(window.setTimeout(() => onClose(), 120));
-    await onSave(file);
-  };
-
   return (
-    <div
+    <dialog
       ref={dialogRef}
-      className="fixed inset-0 z-50 flex items-center justify-center"
-      aria-modal="true"
-      role="dialog"
-      aria-label="Change profile photo"
+      className="m-auto w-[calc(100%-2rem)] max-w-md overflow-visible rounded-2xl bg-[var(--bg-elevated)] text-[var(--text-primary)] backdrop:bg-black/60"
+      aria-labelledby="avatar-title"
+      onCancel={event => {
+        event.preventDefault();
+        if (!uploading) onClose();
+      }}
     >
-      {/* Backdrop */}
-      <div
-        className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-        onClick={onClose}
-      />
-
       {/* Dialog panel */}
       <div
-        className="relative w-full max-w-md mx-4 transform bg-[var(--bg-elevated)] rounded-2xl border border-[var(--border)] p-6 shadow-2xl text-center animate-in fade-in zoom-in duration-200"
+        className="relative w-full bg-[var(--bg-elevated)] rounded-2xl border border-[var(--border)] p-6 shadow-2xl text-center animate-in fade-in zoom-in duration-200"
       >
-        <div className="relative mx-auto mb-4">
+        <div className="relative mx-auto mb-4 w-fit">
           {previewUrl ? (
             <img
               src={previewUrl}
-              alt="Preview"
+              alt="Preview of your selected profile photo"
+              width={192}
+              height={192}
               className="h-48 w-48 rounded-full object-cover border-4 border-[var(--accent)] shadow-lg"
             />
           ) : (
@@ -95,18 +71,20 @@ export default function AvatarDialog({
           <button
             type="button"
             onClick={onCancel}
+            disabled={uploading}
             className="absolute -top-2 -right-2 p-1.5 rounded-full bg-[var(--bg-elevated)] border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--danger)] hover:bg-[var(--danger)] hover:text-white transition-colors"
-            aria-label="Remove photo"
+            aria-label="Close photo preview"
           >
             <X size={14} />
           </button>
         </div>
 
-        <h3 className="font-display text-lg font-bold mb-1">Change profile photo</h3>
+        <h3 id="avatar-title" className="font-display text-lg font-bold mb-1">Change profile photo</h3>
         <p className="text-xs text-[var(--text-muted)] mb-6">
           Choose a new photo. JPG, PNG or WebP, up to 2 MB.
         </p>
 
+        {error && <p role="alert" className="mb-4 text-sm text-[var(--danger)]">{error}</p>}
         <div className="flex items-center justify-center gap-3">
           <button
             type="button"
@@ -120,7 +98,7 @@ export default function AvatarDialog({
 
           <button
             type="button"
-            onClick={handleSave}
+            onClick={() => { if (file && !uploading) void onSave(file); }}
             disabled={!file || uploading}
             className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--accent)] text-[var(--bg-base)] text-sm font-black uppercase tracking-widest shadow-lg hover:shadow-[var(--accent)]/30 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
           >
@@ -129,6 +107,6 @@ export default function AvatarDialog({
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

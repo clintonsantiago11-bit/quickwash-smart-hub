@@ -42,7 +42,7 @@ interface DraftProduct {
  * next poll and clears the flag, so the card flips back to "Synced"
  * automatically.
  */
-export default function NaekConfigCard() {
+export default function NaekConfigCard({ canEdit }: { canEdit: boolean }) {
   const editing = useRef(false);
   const draftRevision = useRef(0);
   const [hasChanges, setHasChanges] = useState(false);
@@ -106,6 +106,7 @@ export default function NaekConfigCard() {
   }, []);
 
   const handleSave = async () => {
+    if (!canEdit || saving || !hasChanges) return;
     const savedRevision = draftRevision.current;
     setSaving(true);
     setError('');
@@ -166,7 +167,7 @@ export default function NaekConfigCard() {
           </div>
           <div className="min-w-0">
             <h3 className="font-bold font-display text-base truncate">NAEK Machine Configuration</h3>
-            <p className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">EDIT RATES &amp; DURATIONS — SYNCED TO DEVICE</p>
+            <p className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)]">RATES &amp; DURATIONS — SYNCED TO DEVICE</p>
           </div>
         </div>
         {syncPending ? (
@@ -186,6 +187,7 @@ export default function NaekConfigCard() {
         </div>
       )}
 
+      <fieldset disabled={!canEdit || saving} className="min-w-0">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-5">
         <label className="block">
           <span className="block text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] mb-1.5">Shop Name</span>
@@ -271,16 +273,17 @@ export default function NaekConfigCard() {
         <button
           onClick={handleSave}
           // Nothing to push to the device when it has never reported.
-          disabled={saving || !hasChanges || products.length === 0}
+          disabled={!canEdit || saving || !hasChanges || products.length === 0}
           className="h-11 px-6 rounded-xl font-bold text-sm flex items-center gap-2 transition-all hover:opacity-90 disabled:opacity-50"
           style={{ background: 'var(--accent)', color: 'var(--bg-base)', boxShadow: '0 8px 24px var(--accent-glow)' }}
         >
           {saving ? <RefreshCw size={16} className="animate-spin" /> : <Save size={16} />}
-          {saving ? 'Saving…' : 'Save to Device'}
+          {saving ? 'Saving…' : 'Save timer settings'}
         </button>
       </div>
+      </fieldset>
       <p className="mt-3 text-[11px] text-[var(--text-muted)] font-mono">
-        <Timer size={11} className="inline mr-1 opacity-60" /> Applied on the machine within ~5s. Device-side changes come back here automatically.
+        <Timer size={11} className="inline mr-1 opacity-60" /> Saved changes stay pending until the timer syncs.
       </p>
     </div>
   );

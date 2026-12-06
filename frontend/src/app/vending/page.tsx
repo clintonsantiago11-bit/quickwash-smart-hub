@@ -6,17 +6,16 @@ import { api } from '@/lib/api';
 import { exportRows } from '@/lib/export';
 import { usePolling } from '@/lib/usePolling';
 
-type Transaction = { id: string; amount: number; method: string; device?: string; time: string };
+type Transaction = { id: string; amount: number; method: string; time: string };
 type Result = { data: Transaction[]; current_page: number; last_page: number; total: number };
 const currency = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' });
-const emptyFilters = { from: '', to: '', device: '' };
+const emptyFilters = { from: '', to: '' };
 
 export default function TransactionsPage() {
   const refreshPage = useRef<(() => void) | null>(null);
   const [filters, setFilters] = useState(emptyFilters);
   const [query, setQuery] = useState({ ...emptyFilters, page: 1 });
   const [today, setToday] = useState<{ today_collected: number; today_transactions: number } | null>(null);
-  const [devices, setDevices] = useState<{ id: string; name: string }[]>([]);
   const [result, setResult] = useState<{ query: typeof query; page: Result } | null>(null);
   const [failedQuery, setFailedQuery] = useState<typeof query | null>(null);
   const [exportFailed, setExportFailed] = useState(false);
@@ -25,13 +24,12 @@ export default function TransactionsPage() {
 
   useEffect(() => {
     void api.getVendingStats().then(setToday).catch(() => {});
-    void api.getDevices().then(setDevices).catch(() => {});
   }, []);
 
   useEffect(() => {
     let cancelled = false;
     const params = new URLSearchParams({ page: String(query.page) });
-    for (const key of ['from', 'to', 'device'] as const) {
+    for (const key of ['from', 'to'] as const) {
       if (query[key]) params.set(key, query[key]);
     }
     let pending = false;
@@ -65,7 +63,7 @@ export default function TransactionsPage() {
     setExportFailed(false);
     try {
       await exportRows(page.data.map(row => ({
-        Transaction: row.id, Time: row.time, Device: row.device ?? '', Method: row.method, 'Amount (PHP)': row.amount,
+        Transaction: row.id, Time: row.time, Method: row.method, 'Amount (PHP)': row.amount,
       })), `quickwash-transactions-page-${page.current_page}`, 'csv');
     } catch {
       setExportFailed(true);
@@ -73,7 +71,7 @@ export default function TransactionsPage() {
   }
 
   return <>
-    <Header title="Transactions" subtitle="Review payments recorded by QuickWash" />
+    <Header title="Transactions" subtitle="Review payments recorded by the coin acceptor" />
     <main className="mx-auto w-full max-w-[1600px] space-y-4 p-4 md:p-6">
       <dl className="card grid grid-cols-2 gap-4 p-4">
         <div><dt className="text-sm text-[var(--text-muted)]">Collected today</dt><dd className="text-xl font-semibold">{today ? currency.format(today.today_collected) : 'Unavailable'}</dd></div>
@@ -88,12 +86,6 @@ export default function TransactionsPage() {
         </label>
         <label className="grid gap-1 text-sm">Through
           <input type="date" value={filters.to} min={filters.from || undefined} onChange={event => setFilters({ ...filters, to: event.target.value })} className="min-h-11 rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-3" />
-        </label>
-        <label className="grid gap-1 text-sm">Device
-          <select value={filters.device} onChange={event => setFilters({ ...filters, device: event.target.value })} className="min-h-11 rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-3">
-            <option value="">All devices</option>
-            {devices.map(device => <option key={device.id} value={device.id}>{device.name}</option>)}
-          </select>
         </label>
         <button type="submit" className="btn btn-primary min-h-11 px-4">Apply filters</button>
         <button type="button" onClick={() => { setFilters(emptyFilters); setQuery({ ...emptyFilters, page: 1 }); }} className="btn btn-ghost min-h-11 px-4">Clear</button>
@@ -111,7 +103,7 @@ export default function TransactionsPage() {
           {page.data.map(row => <li key={row.id} className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 py-3 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-center">
             <span className="font-medium">{row.id}</span>
             <span className="text-right font-semibold tabular-nums sm:order-last">{currency.format(row.amount)}</span>
-            <span className="text-sm text-[var(--text-muted)]">{row.device || 'Device unavailable'} · {row.method}</span>
+            <span className="text-sm text-[var(--text-muted)]">{row.method}</span>
             <span className="text-right text-sm text-[var(--text-muted)] sm:text-left">{row.time}</span>
           </li>)}
         </ul>}

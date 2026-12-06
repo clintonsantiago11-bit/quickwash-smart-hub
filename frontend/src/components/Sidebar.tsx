@@ -28,7 +28,7 @@ const navItems = [
   { label: 'Cameras',    href: '/cameras',     icon: Camera },
   { label: 'Analytics',  href: '/analytics',   icon: BarChart3 },
   { label: 'Transactions',    href: '/vending',     icon: Coins },
-  { label: 'Wash Pricing & Timers', href: '/vendo',     icon: SlidersHorizontal },
+  { label: 'Configure', href: '/vendo',     icon: SlidersHorizontal },
   { label: 'Audit Log',  href: '/audit',       icon: History },
   { label: 'Settings',   href: '/settings',    icon: Settings },
 ];

@@ -67,7 +67,7 @@ test('saving is honest: no fake delay, no blocking alert, disabled until dirty',
   // The old page held the spinner for a hardcoded 800ms and used window.alert.
   assert.doesNotMatch(page, /window\.alert|\balert\(/);
   assert.doesNotMatch(page, /setTimeout\(\(\) => \{\s*setIsSaving/);
-  assert.match(page, /disabled=\{!dirty \|\| saving\}/);
+  assert.match(page, /disabled=\{!dirty \|\| saving \|\| savingPreferences \|\| uploading\}/);
   assert.match(page, /isDirty\(/);
 });
 
