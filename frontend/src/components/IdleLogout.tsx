@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { api } from '@/lib/api';
+import { api, hasStoredSession } from '@/lib/api';
 import {
   ACTIVITY_EVENTS,
   ACTIVITY_THROTTLE_MS,
   defaultIdleConfig,
   formatCountdown,
-  idleSignInHref,
+  recordIdleNotice,
+  shouldSignOut,
   secondsRemaining,
 } from '@/lib/idle';
 
@@ -103,32 +104,21 @@ function IdleWatcher() {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [warningVisible]);
 
-  const signOut = useCallback(async () => {
-    if (signingOutRef.current) return;
+  const signOut = useCallback((reason: 'idle' | 'manual') => {
+    if (signingOutRef.current || !hasStoredSession()) return;
     signingOutRef.current = true;
     setSigningOut(true);
 
-    // Start the revocation FIRST. logout() reads the token synchronously when
-    // it is called, so calling it before the token is cleared is what lets it
-    // send the Authorization header. Awaiting it before clearing is what made
-    // the overlay hang for the length of a slow request, so it is not awaited.
-    const revocation = api.logout().catch(() => undefined);
-
-    // Clear the browser session without waiting on that. The token and cookie
-    // are what make the session, so leaving does not need the server to agree
-    // first, and the operator lands on the sign-in page straight away instead
-    // of watching a dead overlay for several seconds.
-    api.setToken(null);
-    if (typeof document !== 'undefined') {
-      document.cookie = 'qhs_session=; Max-Age=0; path=/';
+    if (reason === 'idle') {
+      try {
+        recordIdleNotice(window.sessionStorage);
+      } catch {
+        // The session still ends when browser storage is unavailable.
+      }
     }
 
-    void revocation;
-
-    // reason=idle lets the sign-in page explain what happened and offer a way
-    // back in, rather than the operator arriving at a bare form wondering why
-    // they were thrown out.
-    router.push(idleSignInHref());
+    void api.logout();
+    router.replace('/login');
   }, [router]);
 
   const dismissWarning = useCallback(() => {
@@ -137,9 +127,13 @@ function IdleWatcher() {
   }, []);
 
   const stay = useCallback(() => {
+    if (shouldSignOut(Date.now() - lastActivity.current)) {
+      signOut('idle');
+      return;
+    }
     lastActivity.current = Date.now();
     dismissWarning();
-  }, [dismissWarning]);
+  }, [dismissWarning, signOut]);
 
   // Track input. Throttled, because pointermove fires continuously and the
   // timers we care about are measured in minutes.
@@ -152,6 +146,7 @@ function IdleWatcher() {
       if (warned.current) return;
 
       const now = Date.now();
+      if (!hasStoredSession() || shouldSignOut(now - lastActivity.current)) return;
       if (now - lastRecorded.current < ACTIVITY_THROTTLE_MS) return;
       lastRecorded.current = now;
       lastActivity.current = now;
@@ -171,11 +166,18 @@ function IdleWatcher() {
   // warning is actually on screen.
   useEffect(() => {
     const tick = () => {
+      if (!hasStoredSession()) {
+        if (warned.current) {
+          warned.current = false;
+          setRemaining(null);
+        }
+        return;
+      }
       if (lastActivity.current === 0) return;
       const idleMs = Date.now() - lastActivity.current;
 
-      if (idleMs >= defaultIdleConfig.signOutAfterMs) {
-        void signOut();
+      if (shouldSignOut(idleMs)) {
+        signOut('idle');
         return;
       }
 
@@ -191,24 +193,9 @@ function IdleWatcher() {
 
     const timer = setInterval(tick, 1000);
 
-    // Browsers throttle timers in a background tab, so the clock stops while
-    // it is hidden and the first tick on return can land past the sign-out
-    // deadline at once. Coming back to the tab would then sign the operator
-    // out with no warning at all, which reads as the site throwing them out
-    // rather than the site protecting them.
-    //
-    // A tab that was hidden is given the warning instead, on the reasoning that
-    // returning to the machine is itself the activity it should count as, and
-    // the sign-out still happens if they walk away again.
+    // Background timers can be throttled. Recheck the same deadline on return.
     const onVisibility = () => {
-      if (document.hidden || warned.current) return;
-
-      const idleMs = Date.now() - lastActivity.current;
-      if (idleMs >= defaultIdleConfig.warnAfterMs) {
-        warned.current = true;
-        lastActivity.current = Date.now();
-        setRemaining(secondsRemaining(0));
-      }
+      if (!document.hidden) tick();
     };
 
     document.addEventListener('visibilitychange', onVisibility);
@@ -257,7 +244,7 @@ function IdleWatcher() {
               </button>
               <button
                 type="button"
-                onClick={() => void signOut()}
+                onClick={() => signOut('manual')}
                 className="btn btn-outline flex-1 py-3 text-xs font-black uppercase tracking-widest"
               >
                 Sign out now

@@ -14,26 +14,16 @@ export const IDLE_WARN_AFTER_MS = 5 * 60 * 1000;
  */
 export const IDLE_SIGNOUT_AFTER_MS = IDLE_WARN_AFTER_MS + 60 * 1000;
 
-/**
- * Query flag carried to the sign-in page after an idle sign-out, so the
- * operator is told what happened and handed a way back in instead of landing
- * on a bare login form and wondering why they were thrown out.
- */
-export const IDLE_REASON_PARAM = 'reason';
-export const IDLE_REASON_VALUE = 'idle';
+const IDLE_NOTICE_KEY = 'quickwash_idle_notice';
 
-export function idleSignInHref(): string {
-  return `/login?${IDLE_REASON_PARAM}=${IDLE_REASON_VALUE}`;
+export function recordIdleNotice(storage: Pick<Storage, 'setItem'>): void {
+  storage.setItem(IDLE_NOTICE_KEY, '1');
 }
 
-/** True when this visit to /login follows an idle sign-out. */
-export function isIdleSignIn(search: string): boolean {
-  return new URLSearchParams(search).get(IDLE_REASON_PARAM) === IDLE_REASON_VALUE;
-}
-
-/** The sign-in URL with the idle notice stripped, used by its close button. */
-export function clearIdleSignInHref(): string {
-  return '/login';
+export function consumeIdleNotice(storage: Pick<Storage, 'getItem' | 'removeItem'>): boolean {
+  const pending = storage.getItem(IDLE_NOTICE_KEY) === '1';
+  if (pending) storage.removeItem(IDLE_NOTICE_KEY);
+  return pending;
 }
 
 export type IdlePhase = 'active' | 'warning';
@@ -54,7 +44,6 @@ export const ACTIVITY_EVENTS = [
   'keydown',
   'wheel',
   'touchstart',
-  'focus',
 ] as const;
 
 /**

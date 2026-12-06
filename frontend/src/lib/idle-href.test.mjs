@@ -1,26 +1,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import {
-  clearIdleSignInHref,
-  idleSignInHref,
-  isIdleSignIn,
-} from './idle.ts';
+import { recordIdleNotice, consumeIdleNotice } from './idle.ts';
 
-test('an idle sign-out links to the sign-in page with the reason attached', () => {
-  const href = idleSignInHref();
-  assert.match(href, /^\/login\?/);
-  assert.ok(isIdleSignIn(href.slice(href.indexOf('?'))), 'the reason must survive the link');
+function memoryStorage() {
+  const entries = new Map();
+  return {
+    getItem: key => entries.get(key) ?? null,
+    setItem: (key, value) => entries.set(key, value),
+    removeItem: key => entries.delete(key),
+  };
+}
+
+test('a normal visit starts without an idle notice', () => {
+  assert.equal(consumeIdleNotice(memoryStorage()), false);
 });
 
-test('the notice is only shown for an idle sign-out', () => {
-  assert.equal(isIdleSignIn('?reason=idle'), true);
-  assert.equal(isIdleSignIn('?reason=expired'), false);
-  assert.equal(isIdleSignIn(''), false);
-  assert.equal(isIdleSignIn('?next=/devices'), false);
-});
-
-test('closing the notice returns a clean sign-in URL', () => {
-  assert.equal(clearIdleSignInHref(), '/login');
-  // After closing, reloading must not bring the notice back.
-  assert.equal(isIdleSignIn(clearIdleSignInHref()), false);
+test('a recorded idle notice is shown only once and only in its own tab', () => {
+  const tab = memoryStorage();
+  recordIdleNotice(tab);
+  assert.equal(consumeIdleNotice(memoryStorage()), false);
+  assert.equal(consumeIdleNotice(tab), true);
+  assert.equal(consumeIdleNotice(tab), false);
 });

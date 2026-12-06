@@ -114,13 +114,11 @@ export default function Header({ title, subtitle }: HeaderProps) {
     setShowLogoutConfirm(true);
   };
 
-  const handleConfirmLogout = async () => {
+  const handleConfirmLogout = () => {
     setShowLogoutConfirm(false);
     setIsLoggingOut(true);
-    try {
-      await api.logout();
-    } catch {}
-    setTimeout(() => router.push('/login'), 1000);
+    void api.logout();
+    router.replace('/login');
   };
 
   const toggleDropdown = (name: string) => {

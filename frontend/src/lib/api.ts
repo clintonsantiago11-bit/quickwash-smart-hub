@@ -252,6 +252,8 @@ class ApiClient {
         const errBody = body as { message?: string } | null;
         throw new LoginError('credentials', errBody?.message || 'Invalid email or password.');
       }
+      // A late response from a session that already ended cannot clear a new session.
+      if (!token || token !== this.getToken()) throw new Error('Unauthorized');
       this.setToken(null);
       clearAuthFlag();
       // Not awaited: this runs on the rejection path, and the dispatch below
@@ -363,23 +365,18 @@ if (!res.ok) {
   /**
    * Revokes the token on the server, then clears the browser session.
    *
-   * The token is captured first and sent explicitly. Reading it from `this`
-   * instead is what made sign-out leave a live token behind: the idle timeout
-   * clears the token before calling this, so the request went out with no
-   * Authorization header, came back 401, and was swallowed — leaving the row
-   * valid for the whole eight hours.
+   * Capture the token for revocation and end the local session immediately.
    */
   async logout() {
     const token = this.getToken();
-    try {
-      await this.request('/auth/logout', { method: 'POST' }, { explicitToken: token });
-    } catch {
-      // A failed revocation must still end the local session. The server-side
-      // row then expires on its own.
-    }
     this.setToken(null);
     clearAuthFlag();
-    await revokeSessionCookie();
+
+    const clearCookie = revokeSessionCookie();
+    if (token) {
+      await this.request('/auth/logout', { method: 'POST' }, { explicitToken: token }).catch(() => undefined);
+    }
+    await clearCookie;
   }
 
   async getUser() {

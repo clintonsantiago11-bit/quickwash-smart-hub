@@ -37,24 +37,20 @@ test('the overlay cannot be left stranded by a one-way latch', () => {
   );
 });
 
-test('the local session is cleared without waiting on the network', () => {
+test('all sign-out paths clear the local session and navigate without waiting', () => {
   const signOut = idle.slice(idle.indexOf('const signOut ='), idle.indexOf('const dismissWarning'));
+  const logout = api.slice(api.indexOf('async logout()'), api.indexOf('async getUser()'));
+  assert.match(signOut, /void api\.logout\(\);\s*router\.replace\('\/login'\)/);
+  assert.match(logout, /const token = this\.getToken\(\);\s*this\.setToken\(null\);/);
+  assert.ok(logout.indexOf('this.setToken(null)') < logout.indexOf('await'));
+  assert.match(logout, /const clearCookie = revokeSessionCookie\(\);/);
+});
 
-  const revoke = signOut.indexOf('api.logout()');
-  const clearToken = signOut.indexOf('api.setToken(null)');
-  const clearCookie = signOut.indexOf('qhs_session=; Max-Age=0');
-  const navigate = signOut.indexOf('router.push(');
-
-  assert.ok(clearToken > -1, 'the token must be cleared');
-  assert.ok(clearCookie > -1, 'the session cookie must be cleared');
-
-  // logout() reads the token synchronously when it is called, so it has to be
-  // called before the token is cleared or the request goes out unauthorised
-  // and the server row is never revoked.
-  assert.ok(revoke < clearToken, 'the revocation must start before the token is cleared');
-  assert.ok(clearToken < navigate, 'the session is cleared before navigating');
-  assert.match(signOut, /\.catch\(\(\) => undefined\)/, 'the revocation must not be awaited');
-  assert.doesNotMatch(signOut, /await api\.logout\(\)/, 'awaiting it is what made the overlay hang');
+test('only an automatic timeout records the notice', () => {
+  assert.match(idle, /if \(reason === 'idle'\) \{[\s\S]*?recordIdleNotice\(window\.sessionStorage\)/);
+  assert.match(idle, /onClick=\{\(\) => signOut\('manual'\)\}/);
+  assert.match(idle, /if \(shouldSignOut\(idleMs\)\) \{\s*signOut\('idle'\)/);
+  assert.match(idle, /if \(!document\.hidden\) tick\(\);/);
 });
 
 test('sign-out actually sends the token so the server can revoke it', () => {
@@ -66,10 +62,9 @@ test('sign-out actually sends the token so the server can revoke it', () => {
 });
 
 test('the sign-in page explains an idle sign-out and offers a way to close it', () => {
-  assert.match(login, /isIdleSignIn\(searchParams\.toString\(\)\)/);
-  assert.match(login, /Signed out after 5 minutes of inactivity/);
+  assert.match(login, /consumeIdleNotice\(window\.sessionStorage\)/);
+  assert.match(login, /Signed out after \{IDLE_SIGNOUT_AFTER_MS \/ 60_000\} minutes of inactivity/);
   assert.match(login, /aria-label="Dismiss this notice"/);
-  assert.match(login, /clearIdleSignInHref\(\)/);
   assert.match(login, /onClick=\{dismissTimedOutNotice\}/);
 });
 

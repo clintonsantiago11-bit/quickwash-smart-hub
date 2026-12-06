@@ -2,7 +2,7 @@
 
 import { ShieldCheck, Timer, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import { api, LoginError, type LoginErrorKind } from '@/lib/api';
 import WelcomeOverlay from '@/components/login/WelcomeOverlay';
 import {
@@ -20,7 +20,7 @@ import {
   isReturningVisitor,
   welcomeDetail,
 } from '@/lib/welcome';
-import { clearIdleSignInHref, isIdleSignIn } from '@/lib/idle';
+import { consumeIdleNotice, IDLE_SIGNOUT_AFTER_MS } from '@/lib/idle';
 import CredentialForm from '@/components/login/CredentialForm';
 import QuickWashMark from '@/components/QuickWashMark';
 
@@ -35,11 +35,10 @@ const failureMessages: Record<LoginErrorKind, string> = {
 
 export default function LoginPage() {
   const router = useRouter();
-  const searchParams = useSearchParams();
   const redirectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const attemptId = useRef(0);
   const [phase, setPhase] = useState<LoginPhase>('idle');
-  const [timedOut, setTimedOut] = useState(() => isIdleSignIn(searchParams.toString()));
+  const [timedOut, setTimedOut] = useState(false);
   const [serverMessage, setServerMessage] = useState('');
   const [fieldError, setFieldError] = useState<FieldError | null>(null);
   const [welcome, setWelcome] = useState<{ text: string; detail: string } | null>(null);
@@ -107,7 +106,7 @@ export default function LoginPage() {
           detail: welcomeDetail(auth.user),
         });
         setPhase('success');
-        redirectTimer.current = setTimeout(() => router.push('/'), WELCOME_MS);
+        redirectTimer.current = setTimeout(() => router.replace('/'), WELCOME_MS);
         return;
       }
 
@@ -135,12 +134,23 @@ export default function LoginPage() {
     [authenticate]
   );
 
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('reason') === 'idle') {
+      url.searchParams.delete('reason');
+      window.history.replaceState(window.history.state, '', url);
+    }
+    try {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (consumeIdleNotice(window.sessionStorage)) setTimedOut(true);
+    } catch {
+      // Sign-in is available even if storage is blocked.
+    }
+  }, []);
+
   const dismissTimedOutNotice = useCallback(() => {
     setTimedOut(false);
-    // Drop the flag from the address bar too, so a refresh or a shared link
-    // does not bring the notice back on an ordinary sign-in.
-    router.replace(clearIdleSignInHref());
-  }, [router]);
+  }, []);
 
   const clearError = useCallback(() => {
     setFieldError(null);
@@ -164,9 +174,9 @@ export default function LoginPage() {
       <div className="login-grid" aria-hidden="true" />
       <div className="login-glow" aria-hidden="true" />
 
-      <a href="#login-panel" className="login-skip-link">Skip to sign in</a>
+      {phase !== 'success' && <a href="#login-panel" className="login-skip-link">Skip to sign in</a>}
 
-      <main className="login-shell">
+      <main className="login-shell" inert={phase === 'success'}>
         <section className="login-context" aria-label="QuickWash Smart Hub">
           <div className="login-brand" translate="no">
             <QuickWashMark className="login-brand-mark" />
@@ -209,11 +219,10 @@ export default function LoginPage() {
               <Timer size={16} className="mt-0.5 shrink-0" style={{ color: '#FCD34D' }} aria-hidden="true" />
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-bold" style={{ color: '#FCD34D' }}>
-                  Signed out after 5 minutes of inactivity
+                  Signed out after {IDLE_SIGNOUT_AFTER_MS / 60_000} minutes of inactivity
                 </p>
                 <p className="mt-1 text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                  This terminal signs you out on its own so the next person cannot use
-                  your session. Sign in again to carry on.
+                  Your session ended while this terminal was unattended. Sign in again to continue.
                 </p>
               </div>
               <button
@@ -236,14 +245,14 @@ export default function LoginPage() {
             onClearError={clearError}
           />
 
-          <p className="login-card-foot">Authorized QuickWash operators only.</p>
+          <p className="login-card-foot">Use your QuickWash operator account.</p>
         </section>
       </main>
 
       {phase === 'success' && welcome && (
         <WelcomeOverlay text={welcome.text} detail={welcome.detail} onContinue={() => {
           if (redirectTimer.current) clearTimeout(redirectTimer.current);
-          router.push('/');
+          router.replace('/');
         }} />
       )}
     </div>

@@ -77,7 +77,7 @@ test('the checkbox still governs how long the cookie lives', () => {
   // And clearing it is a server round trip, because HttpOnly means
   // document.cookie cannot expire it.
   assert.match(api, /void revokeSessionCookie\(\)/);
-  assert.match(api, /await revokeSessionCookie\(\)/);
+  assert.match(api, /const clearCookie = revokeSessionCookie\(\);[\s\S]*?await clearCookie;/);
 });
 
 test('login keeps its signature', () => {
