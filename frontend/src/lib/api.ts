@@ -403,14 +403,19 @@ if (!res.ok) {
 
   // Devices
   getDevices() { return this.get('/devices'); }
+  getDevice(id: string) { return this.get(`/devices/${encodeURIComponent(id)}`); }
   sendCommand(deviceId: string, action: string) { return this.post(`/devices/${deviceId}/command`, { action }); }
 
   // Alerts
   getAlerts() { return this.get('/alerts'); }
+  acknowledgeAlert(id: number) { return this.patch(`/alerts/${id}/acknowledge`); }
   resolveAlert(id: number) { return this.patch(`/alerts/${id}/resolve`); }
 
   // Vending
-  getTransactions() { return this.get('/vending/transactions'); }
+  getTransactions(query = new URLSearchParams()) {
+    const params = query.toString();
+    return this.get(`/vending/transactions${params ? `?${params}` : ''}`);
+  }
   getVendingStats() { return this.get('/vending/stats'); }
   getVendoSettings() { return this.get('/vending/settings'); }
   updateVendoSettings(data: Record<string, unknown>) { return this.put('/vending/settings', data); }

@@ -7,20 +7,33 @@ use App\Models\VendingTransaction;
 use App\Models\VendoSetting;
 use App\Models\AuditLog;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 
 class VendingController extends Controller
 {
     public function index(Request $request)
     {
+        $filters = $request->validate([
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d', ...($request->filled('from') ? ['after_or_equal:from'] : [])],
+            'device' => ['nullable', 'string', 'max:50'],
+        ]);
+
         $transactions = VendingTransaction::with('device')
+            ->when($filters['from'] ?? null, fn ($q, $date) => $q->where('transaction_time', '>=', $date))
+            ->when($filters['to'] ?? null, fn ($q, $date) => $q->where('transaction_time', '<', Carbon::parse($date, config('app.timezone'))->addDay()->startOfDay()))
+            ->when($filters['device'] ?? null, fn ($q, $device) => $q->where('device_id', $device))
             ->orderBy('transaction_time', 'desc')
+            ->orderByDesc('id')
             ->paginate(50);
+
 
         $transactions->getCollection()->transform(function ($txn) {
             return [
                 'id' => 'TXN-' . str_pad($txn->id, 6, '0', STR_PAD_LEFT),
                 'amount' => (float) $txn->amount,
                 'method' => $txn->payment_method,
+                'device' => $txn->device?->name ?? $txn->device_id,
                 'time' => $txn->transaction_time?->format('Y-m-d H:i:s') ?? '-',
                 'status' => 'completed',
             ];

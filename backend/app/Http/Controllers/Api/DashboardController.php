@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Device;
+use App\Models\SystemSetting;
 use App\Models\Alert;
 use App\Models\VendingTransaction;
 use App\Models\SensorLog;
@@ -46,16 +47,25 @@ class DashboardController extends Controller
             ? round((($todayRevenue - $yesterdayRevenue) / $yesterdayRevenue) * 100)
             : null;
 
-        $activeWashes = WashLog::whereBetween('completed_at', [$startOfToday, $endOfToday])->count();
+        $washesToday = WashLog::where('completed_at', '>=', $startOfToday)->where('completed_at', '<', $endOfToday)->count();
 
-        $totalBays = max(1, Device::where('type', 'controller')->count());
 
-        // Must match the IoT bridge stale-sweeper grace window (90s) so a
-        // slow heartbeat on the public broker never flickers the count
-        $onlineCutoff = now()->subSeconds(90);
+        $onlineCutoff = now()->subSeconds(SystemSetting::config()->stale_device_seconds);
         $devicesOnline = Device::where('last_seen', '>=', $onlineCutoff)->count();
         $totalDevices = Device::count();
         $activeAlerts = Alert::where('resolved', false)->count();
+        $attention = Alert::with('device')
+            ->where('resolved', false)
+            ->orderByRaw("CASE severity WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END")
+            ->latest()
+            ->limit(3)
+            ->get()
+            ->map(fn (Alert $alert) => [
+                'id' => $alert->id,
+                'device' => $alert->device?->name ?? $alert->device_id,
+                'severity' => $alert->severity,
+                'message' => $alert->message,
+            ]);
 
         $latestLevels = SensorLog::where('device_id', 'esp32_bay_1')
             ->whereNotNull('water_level')
@@ -69,15 +79,18 @@ class DashboardController extends Controller
         return [
             'stats' => [
                 ['label' => "Today's Revenue", 'value' => "₱" . number_format($todayRevenue, 2), 'change' => $revenueChange === null ? null : (($revenueChange >= 0 ? '+' : '') . $revenueChange . '% vs yesterday')],
-                ['label' => 'Active Washes', 'value' => (string) $activeWashes, 'subValue' => "/ {$totalBays} bays"],
+                ['label' => 'Washes Today', 'value' => (string) $washesToday],
                 ['label' => 'Devices Online', 'value' => (string) $devicesOnline, 'subValue' => "/ {$totalDevices}"],
                 ['label' => 'Active Alerts', 'value' => (string) $activeAlerts],
             ],
+            'attention' => $attention,
             'supplies' => [
                 ['label' => 'Water Tank', 'level' => $latestLevels?->water_level, 'color' => '#00B4D8'],
                 ['label' => 'Soap Tank A', 'level' => $latestLevels?->soap_a_level, 'color' => '#F6AD55'],
                 ['label' => 'Soap Tank B', 'level' => $latestLevels?->soap_b_level, 'color' => '#00F5A0'],
             ],
+            'levels_recorded_at' => $latestLevels?->recorded_at?->toIso8601String(),
+            'flow_recorded_at' => $latestFlowTemp?->recorded_at?->toIso8601String(),
             'flow_rate' => $latestFlowTemp?->flow_rate,
             'temperature' => $latestFlowTemp?->temperature,
         ];

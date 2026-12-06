@@ -14,11 +14,17 @@ class Alert extends Model
     protected $casts = [
         'resolved' => 'boolean',
         'resolved_at' => 'datetime',
+        'acknowledged_at' => 'datetime',
     ];
 
     public function device()
     {
         return $this->belongsTo(Device::class, 'device_id');
+    }
+
+    public function acknowledgedBy()
+    {
+        return $this->belongsTo(User::class, 'acknowledged_by');
     }
 
     public function resolvedBy()

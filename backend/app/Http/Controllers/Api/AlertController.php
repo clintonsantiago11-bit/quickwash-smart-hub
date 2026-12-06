@@ -26,7 +26,7 @@ class AlertController extends Controller
     public function index()
     {
         $alerts = Cache::remember('alerts.index', self::CACHE_SECONDS, function () {
-            return Alert::with('device')
+            return Alert::with(['device', 'acknowledgedBy', 'resolvedBy'])
                 ->orderByDesc('created_at')
                 ->limit(self::MAX_ALERTS)
                 ->get()
@@ -37,6 +37,10 @@ class AlertController extends Controller
                     'severity' => $alert->severity,
                     'message' => $alert->message,
                     'status' => $alert->resolved ? 'resolved' : 'active',
+                    'acknowledged_at' => $alert->acknowledged_at?->toIso8601String(),
+                    'acknowledged_by' => $alert->acknowledgedBy?->full_name,
+                    'resolved_at' => $alert->resolved_at?->toIso8601String(),
+                    'resolved_by' => $alert->resolvedBy?->full_name,
                     'time' => $alert->created_at?->diffForHumans() ?? 'unknown time',
                 ]);
         });
@@ -44,13 +48,32 @@ class AlertController extends Controller
         return response()->json($alerts);
     }
 
+    public function acknowledge(Request $request, Alert $alert)
+    {
+        Alert::whereKey($alert->getKey())
+            ->where('resolved', false)
+            ->whereNull('acknowledged_at')
+            ->update([
+                'acknowledged_at' => now(),
+                'acknowledged_by' => $request->user()->id,
+            ]);
+
+        Cache::forget('alerts.index');
+
+        return response()->json(['success' => true]);
+    }
+
     public function resolve(Request $request, Alert $alert)
     {
-        $alert->update([
+        $updated = Alert::whereKey($alert->getKey())->where('resolved', false)->update([
             'resolved' => true,
             'resolved_by' => $request->user()->id,
             'resolved_at' => now(),
         ]);
+
+        if (!$updated) {
+            return response()->json(['success' => true]);
+        }
 
         // The list is cached, so a resolved alert would otherwise linger in
         // every open header for the rest of the TTL. An operator acting on a

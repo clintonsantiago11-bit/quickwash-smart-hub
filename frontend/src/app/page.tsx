@@ -12,6 +12,8 @@ import {
   RotateCcw
 } from 'lucide-react';
 import { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { refreshState } from '@/lib/refresh-state';
 import { api } from '@/lib/api';
 import { socketService } from '@/lib/socket';
 import {
@@ -54,7 +56,7 @@ interface StatCard {
 
 const STAT_ICONS: Record<string, { icon: typeof TrendingUp; color: string }> = {
   "Today's Revenue": { icon: TrendingUp, color: 'var(--text-muted)' },
-  'Active Washes': { icon: Waves, color: 'var(--text-muted)' },
+  'Washes Today': { icon: Waves, color: 'var(--text-muted)' },
   'Devices Online': { icon: Cpu, color: 'var(--text-muted)' },
   'Active Alerts': { icon: AlertTriangle, color: 'var(--text-muted)' },
 };
@@ -62,7 +64,7 @@ const STAT_ICONS: Record<string, { icon: typeof TrendingUp; color: string }> = {
 export default function DashboardPage() {
   const [stats, setStats] = useState<StatCard[]>([
     { label: "Today's Revenue", value: '—', icon: TrendingUp, color: "var(--text-muted)" },
-    { label: 'Active Washes', value: '—', icon: Waves, color: "var(--text-muted)" },
+    { label: 'Washes Today', value: '—', icon: Waves, color: "var(--text-muted)" },
     { label: 'Devices Online', value: '—', icon: Cpu, color: "var(--text-muted)" },
     { label: 'Active Alerts', value: '—', icon: AlertTriangle, color: "var(--text-muted)" },
   ]);
@@ -75,6 +77,15 @@ export default function DashboardPage() {
   const [naekOnline, setNaekOnline] = useState(false);
   const [cycle, setCycle] = useState<BayCycleState>(defaultCycle);
   const [bayName, setBayName] = useState('');
+  const [attention, setAttention] = useState<{ id: number; device: string; severity: string; message: string }[]>([]);
+  const [levelsAt, setLevelsAt] = useState<number | null>(null);
+  const [flowAt, setFlowAt] = useState<number | null>(null);
+  const [lastUpdated, setLastUpdated] = useState<number | null>(null);
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const [devicesKnown, setDevicesKnown] = useState(false);
+  const [devicesFailed, setDevicesFailed] = useState(false);
+  const [canCommand, setCanCommand] = useState(false);
+  const [commandFeedback, setCommandFeedback] = useState('');
   const [sendingCommand, setSendingCommand] = useState(false);
 
   useEffect(() => {
@@ -86,16 +97,25 @@ export default function DashboardPage() {
           icon: STAT_ICONS[s.label]?.icon ?? TrendingUp,
           color: STAT_ICONS[s.label]?.color ?? 'var(--text-muted)',
         })));
+        setAttention(data.attention ?? []);
         setSupplies(normalizeSupplies(data.supplies));
         setFlowRate(data.flow_rate);
         setTemperature(data.temperature);
+        const levelsTime = data.levels_recorded_at ? Date.parse(data.levels_recorded_at) : null;
+        const flowTime = data.flow_recorded_at ? Date.parse(data.flow_recorded_at) : null;
+        setLevelsAt(previous => levelsTime === null ? previous : levelsTime);
+        setFlowAt(previous => flowTime === null ? previous : flowTime);
+        setLastUpdated(Date.now());
+        setRefreshFailed(false);
       } catch {
-        console.warn('Dashboard backend unavailable');
+        setRefreshFailed(true);
       }
     };
     const fetchDevices = async () => {
       try {
         const devices = await api.getDevices();
+        setDevicesKnown(true);
+        setDevicesFailed(false);
         const online = devices.filter((d: DeviceItem) => d.status === 'online').length;
         setStats(prev => prev.map(s =>
           s.label === 'Devices Online'
@@ -109,12 +129,16 @@ export default function DashboardPage() {
 
         const bayDevice = devices.find((d: DeviceItem) => d.id === BAY_DEVICE_ID);
         if (bayDevice) setBayName(bayDevice.name || 'Main Wash Bay');
+        if (bayDevice?.status !== 'online') setEsp32Status(null);
       } catch {
-        console.warn('Devices backend unavailable');
+        setDevicesFailed(true);
       }
     };
     fetchDashboard();
     fetchDevices();
+    void api.getProfile().then(user => {
+      setCanCommand(user.role === 'admin' || user.role === 'manager');
+    }).catch(() => setCanCommand(false));
 
     // Poll only while the tab is actually being looked at, and jitter the
     // first interval so a room full of terminals does not hit the API in
@@ -176,6 +200,7 @@ export default function DashboardPage() {
           cycleType: typeof d.type === 'string' && d.type ? d.type : prev.cycleType,
         }));
       } else if (category === 'sensor' && msg.topic.includes('/levels')) {
+        setLevelsAt(Date.now());
         const d = msg.data as Record<string, unknown>;
         setSupplies(normalizeSupplies([
           { label: 'Water Tank', level: d.water },
@@ -183,6 +208,7 @@ export default function DashboardPage() {
           { label: 'Soap Tank B', level: d.soap_b },
         ]));
       } else if (category === 'sensor' && msg.topic.includes('/flow_temp')) {
+        setFlowAt(Date.now());
         const d = msg.data as Record<string, unknown>;
         setFlowRate(d.flow_lpm != null ? Number(d.flow_lpm) : null);
         setTemperature(d.temp_c != null ? Number(d.temp_c) : null);
@@ -210,16 +236,27 @@ export default function DashboardPage() {
 
   const sendBayCommand = async (action: string) => {
     setSendingCommand(true);
+    setCommandFeedback('');
     try {
       await api.sendCommand(BAY_DEVICE_ID, action);
+      setCommandFeedback('Command sent. Check bay activity to confirm.');
     } catch {
-      console.warn('Failed to send command');
+      setCommandFeedback('Could not confirm the command. Check the bay before retrying.');
+    } finally {
+      setSendingCommand(false);
     }
-    setSendingCommand(false);
   };
 
   const { status: bayStatus, hasStatus, online: bayOnline } = resolveBayStatus({ esp32Status, naekOnline });
 
+  const readingStatus = (recordedAt: number | null) => {
+    if (recordedAt === null) return 'No reading timestamp available';
+    const stale = lastUpdated !== null && lastUpdated - recordedAt > 90_000;
+    return `${stale ? 'Stale · ' : ''}Last reading ${new Date(recordedAt).toLocaleTimeString()}`;
+  };
+  const freshness = refreshState(lastUpdated, refreshFailed);
+  const activeAlerts = Number(stats.find(stat => stat.label === 'Active Alerts')?.value);
+  const deviceStatus = devicesFailed ? 'Status unavailable' : !devicesKnown ? 'Checking status' : bayOnline ? 'Online' : 'Offline';
   const statusLabel =
     !hasStatus ? '—' :
     bayStatus === 'active' ? 'Active' :
@@ -244,6 +281,39 @@ export default function DashboardPage() {
       
       <main className="flex-1 p-3 sm:p-4 md:p-6 space-y-6 w-full max-w-[1600px] mx-auto overflow-x-hidden animate-fade-in">
         
+        <section className="card flex flex-wrap items-center justify-between gap-3 p-4" aria-label="Facility status">
+          <div>
+            <h2 className="font-semibold">Facility status</h2>
+            <p className="text-sm text-[var(--text-muted)]" role="status">
+              {freshness === 'loading' && 'Checking facility data…'}
+              {freshness === 'unavailable' && 'Facility data unavailable. Retrying automatically.'}
+              {freshness === 'stale' && 'Refresh failed. Showing last known readings. '}
+              {lastUpdated !== null && <>Summary refreshed <time dateTime={new Date(lastUpdated).toISOString()}>{new Date(lastUpdated).toLocaleTimeString()}</time>.</>}
+            </p>
+          </div>
+          <Link href="/alerts" className="btn btn-ghost min-h-11 px-4 py-2">
+            {freshness === 'current' && activeAlerts > 0 ? `Review ${activeAlerts} active ${activeAlerts === 1 ? 'alert' : 'alerts'}` : 'View alerts'}
+          </Link>
+        </section>
+
+        {attention.length > 0 && (
+          <section className="card p-4" aria-labelledby="attention-heading">
+            <h2 id="attention-heading" className="font-semibold">Needs attention</h2>
+            {freshness === 'stale' && <p className="text-sm text-[var(--text-muted)]">Showing last known alerts.</p>}
+            <ul className="mt-2 divide-y divide-[var(--border)]">
+              {attention.map(alert => (
+                <li key={alert.id}>
+                  <Link href={`/alerts#alert-${alert.id}`} className="block min-h-11 py-3">
+                    <span className={alert.severity === 'critical' ? 'font-semibold text-[var(--danger)]' : 'font-semibold'}>{alert.device}</span>
+                    <span className="ml-2 text-sm capitalize text-[var(--text-muted)]">{alert.severity}</span>
+                    <span className="block text-sm">{alert.message}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         {/* Tiered Grid for Stats */}
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 sm:gap-6">
           {stats.map((stat, i) => (
@@ -285,7 +355,7 @@ export default function DashboardPage() {
                 </h3>
                 <span className="flex items-center gap-2 text-[10px] font-black uppercase tracking-widest" style={{ color: bayOnline ? 'var(--success)' : 'var(--text-muted)' }}>
                   <span className={`w-1.5 h-1.5 rounded-full ${bayOnline ? 'bg-[var(--success)] animate-pulse' : 'bg-[var(--text-muted)]'}`} />
-                  {bayOnline ? 'Online' : 'Offline'}
+                  {deviceStatus}
                 </span>
               </div>
               
@@ -336,13 +406,14 @@ export default function DashboardPage() {
 
                 <button
                   onClick={() => sendBayCommand(controlAction)}
-                  disabled={!bayOnline || sendingCommand}
+                  disabled={!canCommand || devicesFailed || !bayOnline || sendingCommand}
                   className="btn btn-primary w-full max-w-md mt-8 py-4 sm:py-5 flex items-center justify-center gap-3 text-lg transition-all disabled:opacity-40 disabled:cursor-not-allowed"
                   style={!bayOnline ? { background: 'var(--border)', color: 'var(--text-muted)', boxShadow: 'none' } : undefined}
                 >
                   <ControlIcon size={20} fill="currentColor" />
-                  {sendingCommand ? 'SENDING...' : !bayOnline ? 'SYSTEM OFFLINE' : controlLabel}
+                  {sendingCommand ? 'Sending…' : deviceStatus !== 'Online' ? deviceStatus : !canCommand ? 'Admin or manager required' : controlLabel}
                 </button>
+                {commandFeedback && <p role="status" className="mt-2 text-sm">{commandFeedback}</p>}
               </div>
             </div>
           </div>
@@ -355,6 +426,7 @@ export default function DashboardPage() {
                 Supply Levels
               </h3>
               
+              <p className="mb-6 text-sm text-[var(--text-muted)]">{readingStatus(levelsAt)}</p>
               <div className="space-y-8">
                 {supplies.map((supply, i) => (
                   <div key={i} className="space-y-3">
@@ -373,6 +445,7 @@ export default function DashboardPage() {
               </div>
 
               <div className="mt-12 pt-8 border-t border-[var(--border)] grid grid-cols-2 gap-4">
+                <p className="col-span-2 text-sm text-[var(--text-muted)]">{readingStatus(flowAt)}</p>
                 <div className="text-center">
                   <p className="text-[10px] font-bold text-[var(--text-muted)] uppercase mb-1 font-mono tracking-widest opacity-70">Water Flow</p>
                   <p className="text-xl font-bold font-ui tracking-tight" style={{color: flowRate !== null && flowRate > 0 ? 'var(--accent)' : 'var(--text-muted)'}}>{flowRate === null ? '—' : `${flowRate.toFixed(1)}`} {flowRate !== null && <span className="text-xs font-medium">L/min</span>}</p>

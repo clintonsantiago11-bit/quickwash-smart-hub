@@ -1,135 +1,126 @@
-"use client";
+'use client';
 
+import { useEffect, useRef, useState } from 'react';
 import Header from '@/components/Header';
-import { Coins, ListOrdered } from 'lucide-react';
-import { useState, useEffect } from 'react';
 import { api } from '@/lib/api';
+import { exportRows } from '@/lib/export';
 import { usePolling } from '@/lib/usePolling';
 
-interface TransactionItem {
-  id: string;
-  amount: number;
-  method: string;
-  time: string;
-  status: string;
-}
+type Transaction = { id: string; amount: number; method: string; device?: string; time: string };
+type Result = { data: Transaction[]; current_page: number; last_page: number; total: number };
+const currency = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' });
+const emptyFilters = { from: '', to: '', device: '' };
 
-export default function VendingPage() {
-  const [transactions, setTransactions] = useState<TransactionItem[]>([]);
-  const [totalCollected, setTotalCollected] = useState(0);
-  const [todayCount, setTodayCount] = useState(0);
-
-  const fetchData = async () => {
-    try {
-      const [txns, stats] = await Promise.all([
-        api.getTransactions(),
-        api.getVendingStats(),
-      ]);
-      setTransactions(txns.data || txns);
-      setTotalCollected(stats.today_collected || 0);
-      setTodayCount(stats.today_transactions || 0);
-    } catch {
-      console.warn('Vending backend unavailable');
-    }
-  };
+export default function TransactionsPage() {
+  const refreshPage = useRef<(() => void) | null>(null);
+  const [filters, setFilters] = useState(emptyFilters);
+  const [query, setQuery] = useState({ ...emptyFilters, page: 1 });
+  const [today, setToday] = useState<{ today_collected: number; today_transactions: number } | null>(null);
+  const [devices, setDevices] = useState<{ id: string; name: string }[]>([]);
+  const [result, setResult] = useState<{ query: typeof query; page: Result } | null>(null);
+  const [failedQuery, setFailedQuery] = useState<typeof query | null>(null);
+  const [exportFailed, setExportFailed] = useState(false);
+  const page = result?.query === query ? result.page : null;
+  const failed = failedQuery === query;
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void fetchData();
+    void api.getVendingStats().then(setToday).catch(() => {});
+    void api.getDevices().then(setDevices).catch(() => {});
   }, []);
 
-  usePolling(() => void fetchData(), { everyMs: 15000, jitterMs: 3000 });
+  useEffect(() => {
+    let cancelled = false;
+    const params = new URLSearchParams({ page: String(query.page) });
+    for (const key of ['from', 'to', 'device'] as const) {
+      if (query[key]) params.set(key, query[key]);
+    }
+    let pending = false;
+    const loadPage = async () => {
+      if (pending) return;
+      pending = true;
+      try {
+        const page: Result = await api.getTransactions(params);
+        if (!cancelled) {
+          setResult({ query, page });
+          setFailedQuery(null);
+        }
+      } catch {
+        if (!cancelled) setFailedQuery(query);
+      } finally {
+        pending = false;
+      }
+    };
+    refreshPage.current = query.page === 1 ? loadPage : null;
+    void loadPage();
+    return () => { cancelled = true; refreshPage.current = null; };
+  }, [query]);
 
-  return (
-    <>
-      <Header title="Vending Transactions" subtitle="Detailed log of all payments" />
-      <main className="flex-1 p-3 sm:p-4 md:p-6 space-y-6 w-full max-w-[1600px] mx-auto">
-        
-        {/* Vending KPIs */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="card p-5 flex items-center gap-4">
-            <div className="w-12 h-12 rounded-2xl bg-[var(--accent-glow)] flex items-center justify-center shrink-0">
-              <Coins className="text-[var(--accent)]" size={24} />
-            </div>
-            <div>
-              <p className="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-widest font-mono">Total Collected</p>
-              <h3 className="text-xl font-bold font-ui" style={{color: totalCollected > 0 ? 'var(--accent)' : 'var(--text-muted)'}}>₱{totalCollected.toFixed(2)}</h3>
-            </div>
-          </div>
-          <div className="card p-5 flex items-center gap-4">
-            <div className="w-12 h-12 rounded-2xl bg-[var(--border)] flex items-center justify-center shrink-0">
-              <ListOrdered className="text-[var(--text-muted)]" size={24} />
-            </div>
-            <div>
-              <p className="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-widest font-mono">Transactions</p>
-              <h3 className="text-xl font-bold font-ui" style={{color: todayCount > 0 ? 'var(--accent)' : 'var(--text-muted)'}}>{todayCount} <span className="text-xs font-medium opacity-50">Today</span></h3>
-            </div>
-          </div>
+  usePolling(() => {
+    refreshPage.current?.();
+    void api.getVendingStats().then(setToday).catch(() => {});
+  }, { everyMs: 15000, jitterMs: 3000 });
+
+  async function download() {
+    if (!page?.data.length) return;
+    setExportFailed(false);
+    try {
+      await exportRows(page.data.map(row => ({
+        Transaction: row.id, Time: row.time, Device: row.device ?? '', Method: row.method, 'Amount (PHP)': row.amount,
+      })), `quickwash-transactions-page-${page.current_page}`, 'csv');
+    } catch {
+      setExportFailed(true);
+    }
+  }
+
+  return <>
+    <Header title="Transactions" subtitle="Review payments recorded by QuickWash" />
+    <main className="mx-auto w-full max-w-[1600px] space-y-4 p-4 md:p-6">
+      <dl className="card grid grid-cols-2 gap-4 p-4">
+        <div><dt className="text-sm text-[var(--text-muted)]">Collected today</dt><dd className="text-xl font-semibold">{today ? currency.format(today.today_collected) : 'Unavailable'}</dd></div>
+        <div><dt className="text-sm text-[var(--text-muted)]">Payments today</dt><dd className="text-xl font-semibold">{today?.today_transactions ?? 'Unavailable'}</dd></div>
+      </dl>
+      <form className="card flex flex-wrap items-end gap-4 p-4" onSubmit={event => {
+        event.preventDefault();
+        setQuery({ ...filters, page: 1 });
+      }}>
+        <label className="grid gap-1 text-sm">From
+          <input type="date" value={filters.from} max={filters.to || undefined} onChange={event => setFilters({ ...filters, from: event.target.value })} className="min-h-11 rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-3" />
+        </label>
+        <label className="grid gap-1 text-sm">Through
+          <input type="date" value={filters.to} min={filters.from || undefined} onChange={event => setFilters({ ...filters, to: event.target.value })} className="min-h-11 rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-3" />
+        </label>
+        <label className="grid gap-1 text-sm">Device
+          <select value={filters.device} onChange={event => setFilters({ ...filters, device: event.target.value })} className="min-h-11 rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-3">
+            <option value="">All devices</option>
+            {devices.map(device => <option key={device.id} value={device.id}>{device.name}</option>)}
+          </select>
+        </label>
+        <button type="submit" className="btn btn-primary min-h-11 px-4">Apply filters</button>
+        <button type="button" onClick={() => { setFilters(emptyFilters); setQuery({ ...emptyFilters, page: 1 }); }} className="btn btn-ghost min-h-11 px-4">Clear</button>
+      </form>
+      <section className="card space-y-4 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-semibold">{page ? `${page.total} payments` : 'Payment history'}</h2>
+          <button disabled={failed || !page?.data.length} onClick={download} className="btn btn-ghost min-h-11 px-4 disabled:opacity-50">Export this page</button>
         </div>
-
-        <div className="card p-3 sm:p-6">
-          <div className="flex justify-between items-center mb-6">
-            <h3 className="font-bold font-display text-sm sm:text-base flex items-center gap-2">
-              <ListOrdered size={18} style={{ color: 'var(--accent)' }}/>
-              Recent Transactions
-            </h3>
-          </div>
-          
-          {/* Mobile Card View (Hidden on Tablet/Desktop) */}
-          <div className="md:hidden space-y-3">
-            {transactions.map((txn, i) => (
-              <div key={i} className="bg-[var(--bg-elevated)] border border-[var(--border)] rounded-xl p-4 space-y-3">
-                <div className="flex justify-between items-center">
-                  <span className="font-mono text-[10px] text-[var(--accent)] font-bold">{txn.id}</span>
-                  <span className="badge badge-online text-[10px] px-2 py-0.5">{txn.status}</span>
-                </div>
-                <div className="flex justify-between items-end">
-                  <div>
-                    <p className="text-[10px] uppercase tracking-wider text-[var(--text-muted)] font-mono mb-1">Amount</p>
-                    <p className="text-lg font-bold">₱{txn.amount.toFixed(2)}</p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-[10px] text-[var(--text-muted)] font-mono">{txn.time}</p>
-                    <p className="text-xs flex items-center justify-end gap-1 mt-1">
-                      <Coins size={12} className="opacity-50"/> {txn.method}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Tablet/Desktop Table View (Hidden on Mobile) */}
-          <div className="hidden md:block overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="font-mono text-[10px] lg:text-xs uppercase tracking-wider" style={{ color: 'var(--text-muted)', borderBottom: '1px solid var(--border)' }}>
-                <tr>
-                  <th className="pb-4 font-normal">TXN ID</th>
-                  <th className="pb-4 font-normal">AMOUNT</th>
-                  <th className="pb-4 font-normal">METHOD</th>
-                  <th className="pb-4 font-normal">TIMESTAMP</th>
-                  <th className="pb-4 font-normal">STATUS</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border)]">
-                {transactions.map((txn, i) => (
-                  <tr key={i} className="hover:bg-[var(--bg-hover)] transition-colors group">
-                    <td className="py-4 font-mono text-[var(--accent)] whitespace-nowrap">{txn.id}</td>
-                    <td className="py-4 font-bold whitespace-nowrap text-sm lg:text-base">₱{txn.amount.toFixed(2)}</td>
-                    <td className="py-4 whitespace-nowrap text-xs lg:text-sm">
-                      <span className="flex items-center gap-1.5"><Coins size={14} className="opacity-50"/> {txn.method}</span>
-                    </td>
-                    <td className="py-4 text-[var(--text-secondary)] whitespace-nowrap text-xs lg:text-sm">{txn.time}</td>
-                    <td className="py-4">
-                      <span className="badge shrink-0 px-3 py-1 text-[10px] lg:text-xs font-bold uppercase tracking-wider badge-online">{txn.status}</span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </main>
-    </>
-  );
+        {exportFailed && <p role="alert">Could not export this page. Try again.</p>}
+        {failed && <p role="alert">Could not refresh payments. {page && 'Showing last loaded results.'} <button className="btn btn-ghost min-h-11 px-4 underline" onClick={() => setQuery({ ...query })}>Retry</button></p>}
+        {!page && !failed && <p role="status">Loading payments…</p>}
+        {page?.data.length === 0 && <p>No payments match these filters.</p>}
+        {!!page?.data.length && <ul className="divide-y divide-[var(--border)]">
+          {page.data.map(row => <li key={row.id} className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 py-3 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-center">
+            <span className="font-medium">{row.id}</span>
+            <span className="text-right font-semibold tabular-nums sm:order-last">{currency.format(row.amount)}</span>
+            <span className="text-sm text-[var(--text-muted)]">{row.device || 'Device unavailable'} · {row.method}</span>
+            <span className="text-right text-sm text-[var(--text-muted)] sm:text-left">{row.time}</span>
+          </li>)}
+        </ul>}
+        {page && page.last_page > 1 && <nav aria-label="Payment pages" className="flex flex-wrap items-center justify-between gap-2">
+          <button disabled={page.current_page <= 1} onClick={() => setQuery({ ...query, page: page.current_page - 1 })} className="btn btn-ghost min-h-11 px-4 disabled:opacity-50">Previous</button>
+          <span>Page {page.current_page} of {page.last_page}</span>
+          <button disabled={page.current_page >= page.last_page} onClick={() => setQuery({ ...query, page: page.current_page + 1 })} className="btn btn-ghost min-h-11 px-4 disabled:opacity-50">Next</button>
+        </nav>}
+      </section>
+    </main>
+  </>;
 }

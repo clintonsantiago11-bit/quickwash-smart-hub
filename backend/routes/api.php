@@ -35,6 +35,7 @@ Route::middleware('auth:sanctum')->group(function () {
         ->middleware('role:admin,manager', 'throttle:20,1');
 
     Route::get('/alerts', [AlertController::class, 'index']);
+    Route::patch('/alerts/{alert}/acknowledge', [AlertController::class, 'acknowledge']);
     Route::patch('/alerts/{alert}/resolve', [AlertController::class, 'resolve'])->middleware('role:admin,manager');
 
     Route::get('/vending/transactions', [VendingController::class, 'index']);

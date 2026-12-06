@@ -232,7 +232,7 @@
 .login-brand-caption { margin-top: 0.2rem; color: #94A3B8; font-size: 0.75rem; }
 .login-context-copy { margin-top: clamp(4.5rem, 10vh, 7.5rem); }
 .login-kicker { color: #67E8F9; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.02em; }
-.login-context h1 {
+.login-context .login-hero-heading {
   max-width: 10ch;
   margin-top: 1rem;
   color: #F8FAFC;
@@ -278,7 +278,7 @@
   background: linear-gradient(90deg, transparent, #22D3EE, transparent);
   opacity: 0.8;
 }
-.login-card-header h2 {
+.login-card-header h1 {
   margin-top: 0.65rem;
   color: #F8FAFC;
   font-size: clamp(1.75rem, 3vw, 2.1rem);
@@ -513,18 +513,16 @@ Sign-in welcome + verifying progress.
   .login-shell { grid-template-columns: minmax(0, 1fr); max-width: 620px; gap: 2.5rem; }
   .login-context { max-width: none; }
   .login-context-copy { margin-top: 3rem; }
-  .login-context h1 { max-width: 12ch; font-size: clamp(2.55rem, 9vw, 4rem); }
+  .login-context .login-hero-heading { max-width: 12ch; font-size: clamp(2.55rem, 9vw, 4rem); }
   .login-context-description { max-width: 34rem; }
   .login-secure-note { margin-top: 1.5rem; }
 }
 @media (max-width: 640px) {
   .login-scene { padding: 1.15rem; }
   .login-grid { background-size: 40px 40px; opacity: 0.26; }
-  .login-shell { gap: 2rem; }
-  .login-context-copy { margin-top: 2.5rem; }
-  .login-context h1 { margin-top: 0.8rem; font-size: clamp(2.3rem, 13vw, 3.25rem); }
-  .login-context-description { margin-top: 1rem; font-size: 0.9rem; }
-  .login-secure-note { margin-top: 1.25rem; }
+  .login-shell { gap: 1.25rem; }
+  .login-context-copy,
+  .login-secure-note { display: none; }
   .login-card { border-radius: 1.15rem; padding: 1.4rem; }
   .login-card::before { left: 1.5rem; right: 1.5rem; }
   .login-form { margin-top: 1.5rem; }
@@ -533,7 +531,7 @@ Sign-in welcome + verifying progress.
 }
 @media (max-height: 720px) and (min-width: 1024px) {
   .login-context-copy { margin-top: 3.5rem; }
-  .login-context h1 { font-size: 3.5rem; }
+  .login-context .login-hero-heading { font-size: 3.5rem; }
 }
 /* Reduced motion: no sweeping bar and no spinner. The label still changes to
    "Verifying...", so the wait is still communicated without movement. */

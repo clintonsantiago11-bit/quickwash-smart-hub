@@ -1,7 +1,7 @@
 "use client";
 
 import { CheckCircle2, RefreshCw, Save, Settings, Timer, Wifi, WifiOff } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { socketService, type NaekConfigPayload, type NaekProduct } from '@/lib/socket';
 import { usePolling } from '@/lib/usePolling';
@@ -43,6 +43,11 @@ interface DraftProduct {
  * automatically.
  */
 export default function NaekConfigCard() {
+  const editing = useRef(false);
+  const draftRevision = useRef(0);
+  const [hasChanges, setHasChanges] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [observedProducts, setObservedProducts] = useState<NaekProduct[]>([]);
   const [shopName, setShopName] = useState('');
   const [lcdSleep, setLcdSleep] = useState('60');
   const [products, setProducts] = useState<DraftProduct[]>([]);
@@ -56,20 +61,24 @@ export default function NaekConfigCard() {
   const refresh = async () => {
     try {
       const data: NaekConfigApi = await api.getNaekConfig();
-      setShopName(data.shop_name ?? '');
-      setLcdSleep(String(data.lcd_sleep_min ?? 60));
-      setProducts(
-        data.products.map((p, i) => ({
-          name: p.name || `PRODUCT ${i + 1}`,
-          rate: String(p.rate ?? 0),
-          duration: String(p.duration_seconds ?? 0),
-          pause: p.pause_enabled ?? false,
-        }))
-      );
+      setLoadFailed(false);
+      if (!editing.current) {
+        setShopName(data.shop_name ?? '');
+        setLcdSleep(String(data.lcd_sleep_min ?? 60));
+        setProducts(
+          data.products.map((p, i) => ({
+            name: p.name || `PRODUCT ${i + 1}`,
+            rate: String(p.rate ?? 0),
+            duration: String(p.duration_seconds ?? 0),
+            pause: p.pause_enabled ?? false,
+          }))
+        );
+      }
       setSyncPending(data.sync_pending || data.products.some((p) => p.sync_pending));
-      setConnected(!!data.last_seen_at);
-    } catch (e) {
-      console.warn('NAEK config unavailable:', e);
+      const seen = data.last_seen_at ? Date.parse(data.last_seen_at) : 0;
+      setConnected(Date.now() - seen <= 90_000);
+    } catch {
+      setLoadFailed(true);
     }
   };
 
@@ -83,18 +92,9 @@ export default function NaekConfigCard() {
     socketService.connect();
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch of external socket state, established repo convention
     refresh();
-    const off = socketService.onConnectionChange(setConnected);
+    const off = socketService.onConnectionChange(online => { if (!online) setConnected(false); });
     const offCfg = socketService.onNaekConfig((payload: NaekConfigPayload) => {
-      setShopName(payload.shopName ?? '');
-      setLcdSleep(String(payload.lcdSleep ?? 60));
-      setProducts(
-        (payload.products ?? []).map((p: NaekProduct, i: number) => ({
-          name: p.name || `PRODUCT ${i + 1}`,
-          rate: String(p.rate ?? 0),
-          duration: String(p.duration ?? 0),
-          pause: p.pause ?? false,
-        }))
-      );
+      setObservedProducts(payload.products ?? []);
       setConnected(true);
       setLastSync(new Date(payload.timestamp).toLocaleTimeString('en-PH', { hour12: false }));
     });
@@ -106,6 +106,7 @@ export default function NaekConfigCard() {
   }, []);
 
   const handleSave = async () => {
+    const savedRevision = draftRevision.current;
     setSaving(true);
     setError('');
     try {
@@ -120,6 +121,10 @@ export default function NaekConfigCard() {
           pause_enabled: p.pause,
         })),
       });
+      if (draftRevision.current === savedRevision) {
+        editing.current = false;
+        setHasChanges(false);
+      }
       setSyncPending(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to save');
@@ -129,12 +134,31 @@ export default function NaekConfigCard() {
     refresh();
   };
 
+  const markEdited = () => {
+    editing.current = true;
+    draftRevision.current += 1;
+    setHasChanges(true);
+  };
+
   const setProduct = (i: number, patch: Partial<DraftProduct>) => {
+    markEdited();
     setProducts((prev) => prev.map((p, idx) => (idx === i ? { ...p, ...patch } : p)));
   };
 
   return (
     <div className="card p-5 sm:p-6">
+      {loadFailed && <p role="status" className="mb-3">Could not refresh timer settings. Your edits are still here.</p>}
+      {observedProducts.length > 0 && (
+        <details className="mb-4 text-sm">
+          <summary className="cursor-pointer py-2">Last settings reported by the timer</summary>
+          <ul className="space-y-1">
+            {observedProducts.map((product, slot) => (
+              <li key={slot}>{product.name || `Product ${slot + 1}`} · ₱{product.rate} · {product.duration}s</li>
+            ))}
+          </ul>
+          {lastSync && <p className="mt-2 text-[var(--text-muted)]">Reported at {lastSync}</p>}
+        </details>
+      )}
       <div className="flex items-center justify-between mb-5 gap-3 flex-wrap">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-10 h-10 rounded-xl bg-[var(--accent-glow)] flex items-center justify-center shrink-0">
@@ -168,7 +192,7 @@ export default function NaekConfigCard() {
           <input
             type="text"
             value={shopName}
-            onChange={(e) => setShopName(e.target.value)}
+            onChange={(e) => { markEdited(); setShopName(e.target.value); }}
             className="w-full h-11 rounded-xl bg-[var(--bg-base)] border px-3 text-base font-bold font-ui outline-none transition-colors"
             style={{ borderColor: 'var(--border)' }}
           />
@@ -180,7 +204,7 @@ export default function NaekConfigCard() {
             min={1}
             max={720}
             value={lcdSleep}
-            onChange={(e) => setLcdSleep(e.target.value)}
+            onChange={(e) => { markEdited(); setLcdSleep(e.target.value); }}
             className="w-full h-11 rounded-xl bg-[var(--bg-base)] border px-3 text-base font-bold font-ui outline-none transition-colors"
             style={{ borderColor: 'var(--border)' }}
           />
@@ -247,7 +271,7 @@ export default function NaekConfigCard() {
         <button
           onClick={handleSave}
           // Nothing to push to the device when it has never reported.
-          disabled={saving || products.length === 0}
+          disabled={saving || !hasChanges || products.length === 0}
           className="h-11 px-6 rounded-xl font-bold text-sm flex items-center gap-2 transition-all hover:opacity-90 disabled:opacity-50"
           style={{ background: 'var(--accent)', color: 'var(--bg-base)', boxShadow: '0 8px 24px var(--accent-glow)' }}
         >

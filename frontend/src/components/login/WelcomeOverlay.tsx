@@ -5,15 +5,16 @@ import { CheckCircle2 } from 'lucide-react';
 interface WelcomeOverlayProps {
   text: string;
   detail: string;
+  onContinue: () => void;
 }
 
 /**
  * Shown after a successful sign-in.
  *
- * A pure display: no button, no click required. It shows who is signed in
- * for a few seconds, then the parent page auto-redirects to the dashboard.
+ * The parent automatically opens the dashboard after the greeting.
+ * Operators can continue immediately from the same screen.
  */
-export default function WelcomeOverlay({ text, detail }: WelcomeOverlayProps) {
+export default function WelcomeOverlay({ text, detail, onContinue }: WelcomeOverlayProps) {
   return (
     <div
       className="login-welcome"
@@ -27,6 +28,7 @@ export default function WelcomeOverlay({ text, detail }: WelcomeOverlayProps) {
 
         <h2 className="login-welcome-title">{text}</h2>
         <p className="login-welcome-detail">{detail}</p>
+        <button type="button" className="login-btn mt-4" onClick={onContinue}>Continue to dashboard</button>
       </div>
     </div>
   );

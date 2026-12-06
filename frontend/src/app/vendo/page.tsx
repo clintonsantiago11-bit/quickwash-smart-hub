@@ -119,7 +119,7 @@ export default function VendoConfigPage() {
 
   return (
     <>
-      <Header title="Vendo Configuration" subtitle="Set the duration and price of each wash cycle" />
+      <Header title="Wash Pricing & Timers" subtitle="Set the duration and price of each wash cycle" />
       <main className="flex-1 p-3 sm:p-4 md:p-6 space-y-6 w-full max-w-[1600px] mx-auto">
 
         {/* Status banner */}

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from 'next/link';
 import Header from '@/components/Header';
 import { Cpu, Wifi, Activity, RefreshCw } from 'lucide-react';
 import { useState, useEffect } from 'react';
@@ -12,37 +13,32 @@ interface DeviceItem {
   type: string;
   ip: string | null;
   status: string;
-  uptime: string;
   lastPing: string;
 }
 
-const defaultDevices: DeviceItem[] = [
-  { id: 'esp32_bay_1', name: 'Main Controller', type: 'ESP32', ip: null, status: 'offline', uptime: '0m', lastPing: 'never' },
-  { id: 'esp32_cam_1', name: 'Bay Camera', type: 'ESP32-CAM', ip: null, status: 'offline', uptime: '0m', lastPing: 'never' },
-  { id: 'esp32_vending', name: 'Coin Acceptor Node', type: 'ESP32', ip: null, status: 'offline', uptime: '0m', lastPing: 'never' },
-];
-
 export default function DevicesPage() {
-  const [devices, setDevices] = useState(defaultDevices);
-  const [onlineCount, setOnlineCount] = useState(0);
+  const [devices, setDevices] = useState<DeviceItem[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const onlineCount = devices.filter(device => device.status === 'online').length;
   const [sendingId, setSendingId] = useState<string | null>(null);
   const [loadError, setLoadError] = useState('');
 
   // Device commands are role-gated server-side (role:admin,manager on
   // /devices/{device}/command). Hiding the button for a technician saves them
   // clicking into a 403 they cannot act on.
-  const [canCommand, setCanCommand] = useState(true);
+  const [canCommand, setCanCommand] = useState(false);
   const [commandError, setCommandError] = useState('');
+  const [commandNotice, setCommandNotice] = useState('');
 
   const fetchDevices = async () => {
     try {
       const data = await api.getDevices();
       setDevices(data);
-      setOnlineCount(data.filter((d: DeviceItem) => d.status === 'online').length);
+      setLoaded(true);
       setLoadError('');
     } catch {
       console.warn('Devices backend unavailable');
-      setLoadError('The device list could not be loaded. Check the connection and try again.');
+      setLoadError('Could not refresh devices. Check the connection or try again.');
     }
   };
 
@@ -63,14 +59,16 @@ export default function DevicesPage() {
     api
       .getProfile()
       .then((user) => setCanCommand(user.role === 'admin' || user.role === 'manager'))
-      .catch(() => setCanCommand(true));
+      .catch(() => setCanCommand(false));
   }, []);
 
   const handleRestart = async (deviceId: string) => {
     setSendingId(deviceId);
     setCommandError('');
+    setCommandNotice('');
     try {
       await api.sendCommand(deviceId, 'reset_jam');
+      setCommandNotice('Command sent. Check the device to confirm.');
     } catch (err) {
       console.warn('Failed to send command:', err);
       const status = (err as { status?: number })?.status;
@@ -94,15 +92,20 @@ return (
 
         {loadError && (
           <div className="card p-4 flex items-center gap-3" role="alert" style={{ borderColor: 'rgba(239,68,68,0.5)' }}>
-            <p className="text-sm" style={{ color: 'var(--danger)' }}>{loadError}</p>
+            <p className="text-sm" style={{ color: 'var(--danger)' }}>{loadError}{loaded && ' Showing last known devices.'}</p>
+            <button onClick={fetchDevices} className="btn btn-ghost min-h-11 px-4 underline">Retry</button>
           </div>
         )}
 
+        {commandNotice && <p role="status">{commandNotice}</p>}
         {commandError && (
           <div className="card p-4 flex items-center gap-3" role="alert" style={{ borderColor: 'rgba(239,68,68,0.5)' }}>
             <p className="text-sm" style={{ color: 'var(--danger)' }}>{commandError}</p>
           </div>
         )}
+
+        {!loaded && !loadError && <p role="status">Loading devices…</p>}
+        {loaded && !loadError && devices.length === 0 && <p>No devices registered.</p>}
 
         {/* Device KPIs */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -112,7 +115,7 @@ return (
             </div>
             <div>
               <p className="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-widest font-mono">Total Nodes</p>
-              <h3 className="text-xl font-bold font-ui">{devices.length} Devices</h3>
+              <h3 className="text-xl font-bold font-ui">{loaded ? `${devices.length} Devices` : '—'}</h3>
             </div>
           </div>
           <div className="card p-5 flex items-center gap-4">
@@ -121,14 +124,14 @@ return (
             </div>
             <div>
               <p className="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-widest font-mono">Status</p>
-              <h3 className="text-xl font-bold font-ui" style={{color: onlineCount > 0 ? 'var(--accent)' : 'var(--text-muted)'}}>{onlineCount} Online</h3>
+              <h3 className="text-xl font-bold font-ui" style={{color: onlineCount > 0 ? 'var(--accent)' : 'var(--text-muted)'}}>{loaded && !loadError ? `${onlineCount} Online` : '—'}</h3>
             </div>
           </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 lg:gap-6">
           {devices.map(device => (
-            <div key={device.id} className="card relative overflow-hidden group p-4 sm:p-6 flex flex-col justify-between">
+            <div key={device.id} id={device.id} className="card relative overflow-hidden group p-4 sm:p-6 flex flex-col justify-between">
               <div>
                 <div className="flex justify-between items-start gap-3 mb-4">
                   <div className="min-w-0 flex-1">
@@ -136,7 +139,7 @@ return (
                     <p className="text-[10px] sm:text-xs truncate opacity-60" style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>{device.id}</p>
                   </div>
                   <span className={`badge shrink-0 px-3 py-1 text-[10px] sm:text-xs font-bold uppercase tracking-wider ${device.status === 'online' ? 'badge-online' : 'badge-offline'}`}>
-                    {device.status === 'online' ? 'Online' : 'Offline'}
+                    {loadError ? 'Status unavailable' : device.status === 'online' ? 'Online' : 'Offline'}
                   </span>
                 </div>
                 
@@ -150,10 +153,6 @@ return (
                     <span className="truncate ml-4 text-[var(--text-primary)]">{device.ip || '--'}</span>
                   </div>
                   <div className="flex justify-between text-[11px] sm:text-xs lg:text-sm">
-                    <span style={{ color: 'var(--text-muted)' }}>UPTIME</span>
-                    <span className="text-[var(--text-primary)]">{device.uptime}</span>
-                  </div>
-                  <div className="flex justify-between text-[11px] sm:text-xs lg:text-sm">
                     <span style={{ color: 'var(--text-muted)' }}>LAST PING</span>
                     <span className="text-[var(--text-primary)]">{device.lastPing}</span>
                   </div>
@@ -161,10 +160,11 @@ return (
               </div>
 
 <div className="mt-8 pt-4 flex gap-2 sm:gap-3" style={{ borderTop: '1px solid var(--border)' }}>
+                <Link href={`/devices/${encodeURIComponent(device.id)}`} className="btn btn-ghost min-h-11 px-3">Diagnostics</Link>
                 {canCommand ? (
                   <button
                     onClick={() => handleRestart(device.id)}
-                    disabled={sendingId === device.id}
+                    disabled={sendingId !== null || !!loadError || device.status !== 'online'}
                     className="btn btn-ghost flex-1 py-2 text-[10px] sm:text-xs lg:text-sm font-bold uppercase tracking-wider flex items-center justify-center gap-2 hover:bg-[var(--bg-hover)] disabled:opacity-50"
                   >
                     <RefreshCw size={14} className={sendingId === device.id ? 'animate-spin' : ''} /> <span>{sendingId === device.id ? 'Sending' : 'Reset Jam'}</span>

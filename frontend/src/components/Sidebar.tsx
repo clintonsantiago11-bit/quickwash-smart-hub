@@ -1,6 +1,8 @@
 'use client';
 
 import Link from 'next/link';
+import { useEffect, useState } from 'react';
+import { api } from '@/lib/api';
 import { usePathname } from 'next/navigation';
 import {
   LayoutDashboard,
@@ -21,18 +23,26 @@ import QuickWashMark from '@/components/QuickWashMark';
 
 const navItems = [
   { label: 'Dashboard',  href: '/',           icon: LayoutDashboard },
+  { label: 'Alerts', href: '/alerts', icon: Bell },
   { label: 'Devices',    href: '/devices',     icon: Cpu },
   { label: 'Cameras',    href: '/cameras',     icon: Camera },
   { label: 'Analytics',  href: '/analytics',   icon: BarChart3 },
-  { label: 'Vending',    href: '/vending',     icon: Coins },
-  { label: 'Vendo Config', href: '/vendo',     icon: SlidersHorizontal },
-  { label: 'Alerts',     href: '/alerts',      icon: Bell },
+  { label: 'Transactions',    href: '/vending',     icon: Coins },
+  { label: 'Wash Pricing & Timers', href: '/vendo',     icon: SlidersHorizontal },
   { label: 'Audit Log',  href: '/audit',       icon: History },
   { label: 'Settings',   href: '/settings',    icon: Settings },
 ];
 
 export default function Sidebar() {
   const pathname = usePathname();
+  const [isAdmin, setIsAdmin] = useState(false);
+  useEffect(() => {
+    let mounted = true;
+    void api.getProfile().then(profile => {
+      if (mounted) setIsAdmin(profile.role === 'admin');
+    }).catch(() => {});
+    return () => { mounted = false; };
+  }, []);
   const { isMobileMenuOpen, closeMobileMenu, isSidebarCollapsed: collapsed, setSidebarCollapsed: setCollapsed } = useUI();
 
   return (
@@ -89,14 +99,15 @@ export default function Sidebar() {
 
       {/* Navigation */}
       <nav className="flex-1 py-4 px-3 space-y-1 overflow-y-auto">
-        {navItems.map((item) => {
-          const isActive = pathname === item.href;
+        {navItems.filter(item => item.href !== '/audit' || isAdmin).map((item) => {
+          const isActive = pathname === item.href || (item.href !== '/' && pathname.startsWith(`${item.href}/`));
           const Icon = item.icon;
 
           return (
             <Link
               key={item.href}
               href={item.href}
+              aria-current={isActive ? 'page' : undefined}
               className={`
                 group flex items-center gap-3 px-3 py-2.5 rounded-lg
                 transition-all duration-200 relative

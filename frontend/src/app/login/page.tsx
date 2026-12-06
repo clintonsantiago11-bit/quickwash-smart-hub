@@ -167,7 +167,7 @@ export default function LoginPage() {
       <a href="#login-panel" className="login-skip-link">Skip to sign in</a>
 
       <main className="login-shell">
-        <section className="login-context" aria-labelledby="login-page-title">
+        <section className="login-context" aria-label="QuickWash Smart Hub">
           <div className="login-brand" translate="no">
             <QuickWashMark className="login-brand-mark" />
             <div>
@@ -178,7 +178,7 @@ export default function LoginPage() {
 
           <div className="login-context-copy">
             <p className="login-kicker">One connected workspace</p>
-            <h1 id="login-page-title">Keep every wash bay moving.</h1>
+            <p className="login-hero-heading">Keep every wash bay moving.</p>
             <p className="login-context-description">
               Monitor equipment, cameras, vending, and alerts from one secure operations hub.
             </p>
@@ -193,7 +193,7 @@ export default function LoginPage() {
         <section id="login-panel" className="login-card" aria-labelledby="login-heading">
           <div className="login-card-header">
             <p className="login-kicker">Operator portal</p>
-            <h2 id="login-heading">Sign in</h2>
+            <h1 id="login-heading">Sign in</h1>
             <p>Enter your details to access the operations hub.</p>
           </div>
 
@@ -241,7 +241,10 @@ export default function LoginPage() {
       </main>
 
       {phase === 'success' && welcome && (
-        <WelcomeOverlay text={welcome.text} detail={welcome.detail} />
+        <WelcomeOverlay text={welcome.text} detail={welcome.detail} onContinue={() => {
+          if (redirectTimer.current) clearTimeout(redirectTimer.current);
+          router.push('/');
+        }} />
       )}
     </div>
   );

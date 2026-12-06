@@ -1,5 +1,6 @@
 "use client";
 
+import Link from 'next/link';
 import Header from '@/components/Header';
 import { AlertTriangle, CheckCircle, Info } from 'lucide-react';
 import { useState, useEffect } from 'react';
@@ -14,39 +15,54 @@ interface AlertItem {
   message: string;
   status: 'active' | 'resolved';
   time: string;
+  acknowledged_at?: string | null;
+  acknowledged_by?: string | null;
+  resolved_at?: string | null;
+  resolved_by?: string | null;
 }
 
 export default function AlertsPage() {
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
-  const [activeCount, setActiveCount] = useState(0);
-  const [resolvedCount, setResolvedCount] = useState(0);
+  const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [canResolve, setCanResolve] = useState(false);
+  const [pending, setPending] = useState<number | null>(null);
+  const [actionError, setActionError] = useState('');
+  const activeCount = alerts.filter(alert => alert.status === 'active').length;
+  const resolvedCount = alerts.filter(alert => alert.status === 'resolved').length;
 
   const fetchAlerts = async () => {
     try {
       const data = await api.getAlerts();
       setAlerts(data);
-      setActiveCount(data.filter((a: AlertItem) => a.status === 'active').length);
-      setResolvedCount(data.filter((a: AlertItem) => a.status === 'resolved').length);
+      setLoadState('ready');
     } catch {
-      console.warn('Alerts backend unavailable');
+      setLoadState('error');
     }
   };
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void fetchAlerts();
+    void api.getProfile().then(user => {
+      setCanResolve(user.role === 'admin' || user.role === 'manager');
+    }).catch(() => setCanResolve(false));
   }, []);
 
   usePolling(() => void fetchAlerts(), { everyMs: 10000, jitterMs: 2000 });
 
 
-  const handleResolve = async (id: number) => {
+  const updateAlert = async (id: number, action: 'acknowledge' | 'resolve') => {
+    setPending(id);
+    setActionError('');
     try {
-      await api.resolveAlert(id);
-      setAlerts(prev => prev.map(a => a.id === id ? { ...a, status: 'resolved' } : a));
-      setActiveCount(prev => Math.max(0, prev - 1));
-      setResolvedCount(prev => prev + 1);
-    } catch {}
+      if (action === 'acknowledge') await api.acknowledgeAlert(id);
+      else await api.resolveAlert(id);
+      await fetchAlerts();
+    } catch {
+      setActionError(`The alert could not be ${action === 'resolve' ? 'resolved' : 'acknowledged'}. Try again.`);
+    } finally {
+      setPending(null);
+    }
   };
   return (
     <>
@@ -61,7 +77,7 @@ export default function AlertsPage() {
             </div>
             <div>
               <p className="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-widest font-mono">Active Issues</p>
-              <h3 className="text-xl font-bold font-ui" style={{color: activeCount > 0 ? 'var(--danger)' : 'var(--text-muted)'}}>{activeCount} Active</h3>
+              <h3 className="text-xl font-bold font-ui" style={{color: activeCount > 0 ? 'var(--danger)' : 'var(--text-muted)'}}>{loadState === 'ready' ? `${activeCount} Active` : '—'}</h3>
             </div>
           </div>
           <div className="card p-5 flex items-center gap-4">
@@ -69,8 +85,8 @@ export default function AlertsPage() {
               <CheckCircle className={resolvedCount > 0 ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'} size={24} />
             </div>
             <div>
-              <p className="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-widest font-mono">Resolved Today</p>
-              <h3 className="text-xl font-bold font-ui" style={{color: resolvedCount > 0 ? 'var(--accent)' : 'var(--text-muted)'}}>{resolvedCount} Incidents</h3>
+              <p className="text-[10px] font-bold text-[var(--text-muted)] uppercase tracking-widest font-mono">Recently Resolved</p>
+              <h3 className="text-xl font-bold font-ui" style={{color: resolvedCount > 0 ? 'var(--accent)' : 'var(--text-muted)'}}>{loadState === 'ready' ? `${resolvedCount} Incidents` : '—'}</h3>
             </div>
           </div>
         </div>
@@ -79,9 +95,13 @@ export default function AlertsPage() {
           <div className="flex justify-between items-center mb-6">
             <h3 className="font-bold font-ui text-sm sm:text-base uppercase tracking-wider opacity-70">Recent Incidents</h3>
           </div>
+          {actionError && <p role="alert" className="mb-4 text-[var(--danger)]">{actionError}</p>}
+          {loadState === 'loading' && <p role="status">Loading incidents…</p>}
+          {loadState === 'error' && <p role="status">Could not refresh incidents. Retrying automatically.</p>}
+          {loadState === 'ready' && alerts.length === 0 && <p>No incidents to show.</p>}
           <div className="space-y-4 lg:space-y-6">
             {alerts.map(alert => (
-              <div key={alert.id} className="p-4 sm:p-5 rounded-xl flex flex-col sm:flex-row items-start gap-4 transition-all hover:shadow-lg" style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)' }}>
+              <div key={alert.id} id={`alert-${alert.id}`} className="p-4 sm:p-5 rounded-xl flex flex-col sm:flex-row items-start gap-4 transition-all hover:shadow-lg" style={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)' }}>
                 <div className="shrink-0">
                   {alert.severity === 'critical' ? <AlertTriangle size={22} style={{ color: 'var(--danger)' }} /> : 
                    alert.severity === 'warning' ? <AlertTriangle size={22} style={{ color: 'var(--warning)' }} /> : 
@@ -101,21 +121,33 @@ export default function AlertsPage() {
                     {alert.message}
                   </p>
                   <div className="flex items-center gap-3 pt-2">
-                    <span className="text-[10px] lg:text-xs font-bold uppercase tracking-widest opacity-50" style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
-                      NODE: {alert.device}
-                    </span>
+                    <Link href={alert.device ? `/devices/${encodeURIComponent(alert.device)}` : '/devices'} className="inline-flex min-h-11 items-center text-sm underline">
+                      {alert.device ? `View device · ${alert.device}` : 'View devices'}
+                    </Link>
                   </div>
                 </div>
 
                 <div className="w-full sm:w-auto mt-4 sm:mt-0 shrink-0 flex justify-end items-center">
                   {alert.status === 'resolved' ? (
                     <span className="badge badge-online">
-                      <CheckCircle size={12} className="mr-2"/> Resolved
+                      <CheckCircle size={12} className="mr-2"/> Resolved{alert.resolved_by ? ` by ${alert.resolved_by}` : ''}
                     </span>
                   ) : (
-                    <button onClick={() => handleResolve(alert.id)} className="btn btn-ghost w-full sm:w-auto py-2 px-5 text-[10px] lg:text-xs font-bold uppercase tracking-widest border-2 border-[var(--border)] hover:bg-[var(--accent)] hover:border-[var(--accent)] hover:text-black transition-all font-ui">
-                      Acknowledge
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {alert.acknowledged_at ? (
+                        <span className="text-sm">Acknowledged{alert.acknowledged_by ? ` by ${alert.acknowledged_by}` : ''}</span>
+                      ) : (
+                        <button type="button" disabled={pending !== null || loadState !== 'ready'} onClick={() => updateAlert(alert.id, 'acknowledge')} className="btn btn-ghost min-h-11 px-4">
+                          Acknowledge
+                        </button>
+                      )}
+                      {canResolve && (
+                        <button type="button" disabled={pending !== null || loadState !== 'ready'} onClick={() => updateAlert(alert.id, 'resolve')} className="btn btn-ghost min-h-11 px-4">
+                          Mark resolved
+                        </button>
+                      )}
+                      {pending === alert.id && <span role="status">Saving…</span>}
+                    </div>
                   )}
                 </div>
               </div>
