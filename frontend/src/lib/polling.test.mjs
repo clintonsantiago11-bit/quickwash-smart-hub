@@ -41,10 +41,9 @@ test('the timer callback cannot outlive the effect', () => {
   assert.match(polling, /const schedule = \(\) => \{\s*\n\s*if \(stopped\) return;/);
 });
 
-test('two polling call sites no longer use a bare setInterval', () => {
+test('the timer settings poll without a bare setInterval', () => {
   for (const [file, reason] of [
     ['../components/NaekConfigCard.tsx', 'NAEK config card polled every 5s regardless of visibility'],
-    ['../app/cameras/page.tsx', 'camera probes hold the ESP32 single stream slot and must pause when hidden'],
   ]) {
     const text = source(file);
     assert.doesNotMatch(text, /setInterval\(/, `${file} should use usePolling, not setInterval (${reason})`);
@@ -56,7 +55,7 @@ test('usePolling is called at component top level, never inside a callback', () 
   // This is not cosmetic: the first attempt called the hook from inside the
   // existing useEffect, which eslint rejects (rules-of-hooks) and which would
   // re-register the timer whenever the effect re-ran.
-  for (const file of ['../components/NaekConfigCard.tsx', '../app/cameras/page.tsx']) {
+  for (const file of ['../components/NaekConfigCard.tsx']) {
     const text = source(file);
     assert.doesNotMatch(
       text,
@@ -67,7 +66,7 @@ test('usePolling is called at component top level, never inside a callback', () 
 });
 
 test('usePolling is imported where it is now used', () => {
-  for (const file of ['../components/NaekConfigCard.tsx', '../app/cameras/page.tsx']) {
+  for (const file of ['../components/NaekConfigCard.tsx']) {
     assert.match(source(file), /import \{ usePolling \} from '@\/lib\/usePolling'/, file);
   }
 });

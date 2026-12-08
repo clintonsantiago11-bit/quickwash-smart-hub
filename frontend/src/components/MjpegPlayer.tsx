@@ -1,162 +1,168 @@
-"use client";
+'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { api } from '@/lib/api';
 
-type MjpegPlayerProps = {
-  src: string;
-  alt: string;
-  className?: string;
-  onConnected?: () => void;
-  onFailed?: () => void;
-  /**
-   * How many times to reconnect after the stream drops.
-   *
-   * This is not a network-fluctuation allowance. Vercel terminates a function
-   * at maxDuration and that cap includes streamed responses, so a continuous
-   * MJPEG feed is severed every 300 seconds on the Hobby plan - there is no
-   * higher value available there to configure. Each reconnect buys another
-   * five minutes, so the old default of 3 gave up after roughly twenty
-   * minutes of watching a camera that was working perfectly.
-   */
-  maxRetries?: number;
+const FRAME_TIMEOUT_MS = 12_000;
+const RETRY_MS = 5_000;
+const MAX_FRAME_BYTES = 2 * 1024 * 1024;
+
+const messages = {
+  connecting: 'Connecting to camera…',
+  paused: 'Video paused while this tab is hidden.',
+  busy: 'Camera is in use by another viewer. Retrying automatically.',
+  unauthorized: 'Camera session expired. Sign in again to resume video.',
+  'relay-auth': 'The camera relay rejected its credentials.',
+  unavailable: 'Camera feed unavailable. Retrying automatically.',
+  live: 'Live',
 };
 
-// Find the first index of a 2-byte marker starting at `from`, or -1.
-function findMarker(buf: Uint8Array, from: number, a: number, b: number): number {
-  for (let i = Math.max(0, from); i < buf.length - 1; i++) {
-    if (buf[i] === a && buf[i + 1] === b) return i;
+type State = keyof typeof messages;
+
+function findMarker(bytes: Uint8Array, start: number, marker: number) {
+  for (let i = start; i < bytes.length - 1; i++) {
+    if (bytes[i] === 0xff && bytes[i + 1] === marker) return i;
   }
   return -1;
 }
 
-/**
- * Fetch-based MJPEG player.
- *
- * Why not a plain <img src=".../stream">? Browsers do NOT abort an <img>
- * download when the element is removed from the DOM — during client-side
- * navigation the old stream keeps downloading in the background forever,
- * hogging the ESP32-CAM's single stream slot. A fetch() with an
- * AbortController, however, reliably kills the connection on unmount, so the
- * camera slot is released the moment the player goes away.
- *
- * Renders each decoded JPEG frame via object URLs and auto-retries briefly
- * when the slot is busy (503) to smooth expand/close transitions.
- */
-export default function MjpegPlayer({
-  src,
-  alt,
-  className,
-  onConnected,
-  onFailed,
-  maxRetries = 20,
-}: MjpegPlayerProps) {
-  const [frameUrl, setFrameUrl] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-  const frameUrlRef = useRef<string | null>(null);
+export default function MjpegPlayer({ alt }: { alt: string }) {
+  const [frame, setFrame] = useState<string | null>(null);
+  const [state, setState] = useState<State>('connecting');
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
-    const ctrl = new AbortController();
-    let disposed = false;
+    let stopped = false;
+    let active: AbortController | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let objectUrl: string | null = null;
 
-    const setAndRevoke = (url: string | null) => {
-      if (frameUrlRef.current && frameUrlRef.current !== url) {
-        URL.revokeObjectURL(frameUrlRef.current);
-      }
-      frameUrlRef.current = url;
-      setFrameUrl(url);
-    };
+    function display(url: string | null) {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      objectUrl = url;
+      setFrame(url);
+    }
 
-    const run = async (attempt = 0): Promise<void> => {
+    async function play() {
+      if (stopped || document.hidden || active) return;
+      const connection = new AbortController();
+      active = connection;
+      let result: State = 'unavailable';
+      let deadline: ReturnType<typeof setTimeout> | undefined;
+      const armDeadline = () => {
+        clearTimeout(deadline);
+        deadline = setTimeout(() => connection.abort(), FRAME_TIMEOUT_MS);
+      };
+      armDeadline();
+
       try {
-        const res = await fetch(src, { cache: 'no-store', signal: ctrl.signal });
-        if (!res.ok || !res.body) throw new Error(`stream ${res.status}`);
+        const options = { cache: 'no-store' as const, signal: connection.signal };
+        let response = await fetch('/api/camera/stream', options);
+        if (response.status === 401) {
+          await response.body?.cancel();
+          const sessionStatus = await api.refreshCameraSession(connection.signal);
+          if (sessionStatus === 401) {
+            result = 'unauthorized';
+            return;
+          }
+          if (sessionStatus !== 200) return;
+          response = await fetch('/api/camera/stream', options);
+        }
 
-        setFailed(false);
-        onConnected?.();
+        if (!response.ok || !response.body) {
+          const cameraState = response.headers.get('X-QuickWash-Camera-State');
+          if (response.status === 401) result = 'unauthorized';
+          if (cameraState === 'busy' || cameraState === 'relay-auth') result = cameraState;
+          await response.body?.cancel();
+          return;
+        }
 
-        const reader = res.body.getReader();
-        let buf = new Uint8Array(0);
-
-        for (;;) {
+        const reader = response.body.getReader();
+        let buffer = new Uint8Array(0);
+        while (!stopped && !connection.signal.aborted) {
           const { done, value } = await reader.read();
-          if (done || disposed) break;
-          if (!value || value.length === 0) continue;
+          if (done || stopped || connection.signal.aborted) break;
+          const joined = new Uint8Array(buffer.length + value.length);
+          joined.set(buffer);
+          joined.set(value, buffer.length);
+          buffer = joined;
 
-          const merged = new Uint8Array(buf.length + value.length);
-          merged.set(buf);
-          merged.set(value, buf.length);
-          buf = merged;
-
-          // Extract every complete JPEG frame (SOI = FF D8, EOI = FF D9)
-          for (;;) {
-            const soi = findMarker(buf, 0, 0xff, 0xd8);
-            if (soi === -1) {
-              buf = new Uint8Array(0); // garbage, no frame start
+          let latest: Uint8Array<ArrayBuffer> | null = null;
+          while (buffer.length > 0) {
+            const start = findMarker(buffer, 0, 0xd8);
+            if (start < 0) {
+              buffer = buffer[buffer.length - 1] === 0xff ? buffer.slice(-1) : new Uint8Array(0);
               break;
             }
-            const eoi = findMarker(buf, soi + 2, 0xff, 0xd9);
-            if (eoi === -1) {
-              if (soi > 0) buf = buf.slice(soi); // drop garbage before SOI, keep partial frame
+            const end = findMarker(buffer, start + 2, 0xd9);
+            if (end < 0) {
+              buffer = buffer.slice(start);
+              if (buffer.length > MAX_FRAME_BYTES) throw new Error('Incomplete camera frame');
               break;
             }
-            const frame = buf.slice(soi, eoi + 2);
-            buf = buf.slice(eoi + 2);
-            setAndRevoke(URL.createObjectURL(new Blob([frame], { type: 'image/jpeg' })));
+            if (end + 2 - start <= MAX_FRAME_BYTES) latest = buffer.slice(start, end + 2);
+            buffer = buffer.slice(end + 2);
+          }
+
+          if (latest) {
+            armDeadline();
+            setState('live');
+            display(URL.createObjectURL(new Blob([latest], { type: 'image/jpeg' })));
           }
         }
-        throw new Error('stream ended');
       } catch {
-        if (disposed || ctrl.signal.aborted) return;
-        if (attempt < maxRetries) {
-          setTimeout(() => {
-            if (!disposed && !ctrl.signal.aborted) run(attempt + 1);
-          }, 1000);
-        } else {
-          setFailed(true);
-          onFailed?.();
+        // A lost connection or a stalled frame will be retried.
+      } finally {
+        clearTimeout(deadline);
+        connection.abort();
+        if (active === connection) active = null;
+        if (!stopped && !document.hidden) {
+          display(null);
+          setState(result);
+          if (result !== 'unauthorized') timer = setTimeout(() => void play(), RETRY_MS);
         }
       }
-    };
+    }
 
-    run();
-
-    return () => {
-      disposed = true;
-      ctrl.abort(); // <- the whole point: truly kills the browser connection
-      if (frameUrlRef.current) {
-        URL.revokeObjectURL(frameUrlRef.current);
-        frameUrlRef.current = null;
+    function visibilityChanged() {
+      clearTimeout(timer);
+      if (document.hidden) {
+        active?.abort();
+        display(null);
+        setState('paused');
+      } else {
+        setState('connecting');
+        void play();
       }
+    }
+
+    document.addEventListener('visibilitychange', visibilityChanged);
+    void play();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      active?.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      document.removeEventListener('visibilitychange', visibilityChanged);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [src]);
+  }, [retry]);
 
   return (
-    <div className="w-full h-full flex flex-col items-center justify-center gap-2 p-4 text-center">
-      {frameUrl ? (
+    <div className="relative flex h-full w-full items-center justify-center overflow-hidden text-center text-white">
+      {frame ? (
         /* eslint-disable-next-line @next/next/no-img-element */
-        <img src={frameUrl} alt={alt} className={className} />
+        <img src={frame} alt={alt} className="h-full w-full object-contain" />
       ) : (
-        <>
-          <p
-            className="text-[10px] font-black uppercase tracking-[0.2em] opacity-60"
-            style={{ color: 'var(--text-muted)' }}
-          >
-            {failed ? 'No video feed' : 'Connecting to stream…'}
-          </p>
-          {/* Say why, rather than leaving an empty box. A blank player reads
-              as a broken page; the camera is on the wash-bay LAN and neither
-              Vercel nor Render can reach it without a relay. */}
-          {failed && (
-            <p className="max-w-sm text-[11px] leading-relaxed opacity-60" style={{ color: 'var(--text-muted)' }}>
-              The camera is on the wash-bay network, which this site cannot reach directly.
-              Set <code className="font-mono">CAMERA_RELAY_URL</code> on the frontend to the IoT
-              bridge exposed publicly; the stream is routed through it server-side so the
-              bridge&rsquo;s key never reaches the browser.
-            </p>
+        <div className="max-w-sm space-y-3 p-4">
+          <p role="status" className="text-sm">{messages[state]}</p>
+          {state !== 'connecting' && state !== 'paused' && (
+            <button type="button" className="min-h-11 rounded-lg border border-white/30 px-4 text-sm hover:bg-white/10" onClick={() => { setState('connecting'); setRetry(value => value + 1); }}>
+              Retry video
+            </button>
           )}
-        </>
+        </div>
       )}
+      {frame && <span className="absolute left-3 top-3 rounded bg-black/70 px-2 py-1 text-xs">Live</span>}
     </div>
   );
 }

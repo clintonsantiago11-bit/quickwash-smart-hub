@@ -302,3 +302,16 @@ up. On Pro the cap rises to 800s.
 - If the cloud `composer install` stage stalls on the Aliyun mirror listed in
   `backend/composer.json`, run `composer update --lock` locally to re-resolve
   against packagist.org, then commit the new `composer.lock`.
+
+### Device outage alerts
+
+The signed-in dashboard refreshes the shared alert list. It flags registered
+IoT devices that previously reported a heartbeat and have passed the configured
+offline threshold. When a device reports again, its open outage alert clears.
+To keep checks running while nobody is signed in, run Laravel's scheduler every
+minute with `php artisan schedule:run` or keep `php artisan schedule:work` running.
+
+For camera reachability alerts, set `CAMERA_RELAY_URL` and `CAMERA_RELAY_KEY` on
+the backend to match the server-side frontend relay settings. Set
+`CAMERA_MONITOR_DEVICE_ID` if your camera uses a device ID other than
+`esp32_cam_1`. The backend checks the authenticated relay's camera status.

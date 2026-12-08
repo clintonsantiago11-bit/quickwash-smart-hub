@@ -30,6 +30,7 @@ export default function Header({ title, subtitle }: HeaderProps) {
   const [userInfo, setUserInfo] = useState<{ full_name: string; email: string } | null>(null);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [alertStatus, setAlertStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading');
   const { toggleMobileMenu, isDarkMode, toggleTheme } = useUI();
   const [activeDropdown, setActiveDropdown] = useState<string | null>(null);
   const router = useRouter();
@@ -58,8 +59,9 @@ export default function Header({ title, subtitle }: HeaderProps) {
       const active = data.filter((a: NotificationItem) => a.status === 'active');
       setNotifications(active.slice(0, 5));
       setUnreadCount(active.length);
+      setAlertStatus('ready');
     } catch {
-      // backend unavailable - keep last known state
+      setAlertStatus('unavailable');
     }
   };
 
@@ -258,12 +260,19 @@ onClick={() => toggleDropdown('notifications')}
               </div>
               
               <div className="max-h-[60vh] md:max-h-96 overflow-y-auto">
-                {notifications.length === 0 ? (
+                {alertStatus === 'unavailable' && (
+                  <p role="status" className="p-3 text-xs text-[var(--warning)]">
+                    Could not check for new alerts. Check the QuickWash connection.
+                  </p>
+                )}
+                {alertStatus === 'loading' && <p role="status" className="p-3 text-xs">Checking alerts…</p>}
+                {notifications.length === 0 && alertStatus === 'ready' && (
                   <div className="p-8 text-center">
                     <CheckCircle size={24} className="mx-auto mb-2 text-[var(--success)]" />
                     <p className="text-xs font-bold text-[var(--text-secondary)]">All clear - no active alerts</p>
                   </div>
-                ) : notifications.map((n) => (
+                )}
+                {notifications.map((n) => (
                   <div
                     key={n.id}
                     onClick={() => { setActiveDropdown(null); router.push('/alerts'); }}

@@ -245,8 +245,9 @@ app.get('/health', (req, res) => {
  * two problems it is, rather than showing an empty box.
  * ------------------------------------------------------------------------- */
 
-const CAMERA_HOST = (process.env.CAMERA_HOST || 'http://192.168.1.7').replace(/\/+$/, '');
+const CAMERA_HOST = (process.env.CAMERA_HOST || 'http://192.168.1.7:81').replace(/\/+$/, '');
 const CAMERA_STREAM_PATH = process.env.CAMERA_STREAM_PATH || '/stream';
+const CAMERA_STREAM_URL = process.env.CAMERA_STREAM_URL || `${CAMERA_HOST}${CAMERA_STREAM_PATH}`;
 const CAMERA_TIMEOUT_MS = Number(process.env.CAMERA_TIMEOUT_MS || 6000);
 
 let cameraBusy = null;
@@ -303,7 +304,7 @@ app.get('/camera/stream', requireApiKey, async (req, res) => {
   });
 
   try {
-    const upstream = await fetch(`${CAMERA_HOST}${CAMERA_STREAM_PATH}`, {
+    const upstream = await fetch(CAMERA_STREAM_URL, {
       signal: ctrl.signal,
       headers: { Connection: 'keep-alive' },
     });

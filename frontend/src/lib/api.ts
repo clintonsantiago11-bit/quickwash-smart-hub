@@ -34,10 +34,11 @@ export const UNAUTHORIZED_EVENT = 'quickwash:unauthorized';
  * worse outcome than losing it on a stale cookie, so it is logged and left to
  * expire rather than turned into a rejected password.
  */
-async function syncSessionCookie(token: string, persistent: boolean): Promise<void> {
+async function syncSessionCookie(token: string, persistent: boolean, signal?: AbortSignal): Promise<number | null> {
   try {
-    await fetch(`${API_BASE}/session`, {
+    const response = await fetch('/api/session', {
       method: 'POST',
+      signal,
       headers: {
         Authorization: `Bearer ${token}`,
         Accept: 'application/json',
@@ -49,8 +50,9 @@ async function syncSessionCookie(token: string, persistent: boolean): Promise<vo
       // keeps camera access until the full 8 hours are up.
       body: JSON.stringify({ persistent }),
     });
+    return response.status;
   } catch {
-    /* offline or the route is unavailable; the bearer token still works */
+    return null;
   }
 }
 
@@ -377,6 +379,18 @@ if (!res.ok) {
       await this.request('/auth/logout', { method: 'POST' }, { explicitToken: token }).catch(() => undefined);
     }
     await clearCookie;
+  }
+
+  async refreshCameraSession(signal?: AbortSignal) {
+    const token = this.getToken();
+    if (!token) return 401;
+    let persistent = false;
+    try {
+      persistent = window.localStorage.getItem(TOKEN_KEY) === token;
+    } catch {
+      // Use a session cookie if storage is unavailable.
+    }
+    return syncSessionCookie(token, persistent, signal);
   }
 
   async getUser() {

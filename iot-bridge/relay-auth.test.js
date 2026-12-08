@@ -2,9 +2,10 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { readFileSync } = require('node:fs');
 
-const ROOT = 'C:/xampp/htdocs/xampp/Capstone Project/QuickWash-Smart-Hub/';
+const ROOT = require('node:path').resolve(__dirname, '..') + '/';
 const bridge = readFileSync(ROOT + 'iot-bridge/index.js', 'utf8');
 const page = readFileSync(ROOT + 'frontend/src/app/cameras/page.tsx', 'utf8');
+const player = readFileSync(ROOT + 'frontend/src/components/MjpegPlayer.tsx', 'utf8');
 const stream = readFileSync(ROOT + 'frontend/src/app/api/camera/stream/route.ts', 'utf8');
 
 // /camera/stream had no authentication at all, and DEPLOY.md tells operators to
@@ -44,7 +45,8 @@ test('the browser never contacts the relay directly', () => {
     /STREAM_URL\s*=\s*CAMERA_RELAY_URL/,
     'the stream URL must not be built from a NEXT_PUBLIC_ variable',
   );
-  assert.match(page, /const STREAM_URL = '\/api\/camera\/stream';/);
+  assert.match(player, /fetch\('\/api\/camera\/stream'/);
+  assert.doesNotMatch(player, /process\.env\.CAMERA_RELAY/);
 });
 
 test('the relay credential is sent server-side only', () => {
@@ -61,7 +63,8 @@ test('the relay credential is sent server-side only', () => {
 
 test('a relay 401 is reported as a key mismatch, not an empty player', () => {
   assert.match(stream, /upstream\.status === 401/);
-  assert.match(stream, /CAMERA_RELAY_KEY.*BRIDGE_API_KEY/s);
+  assert.match(stream, /502, 'relay-auth'/);
+  assert.match(player, /camera relay rejected its credentials/);
 });
 
 test('MQTT credentials are actually passed to the connection', () => {

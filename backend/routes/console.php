@@ -39,3 +39,7 @@ Artisan::command('iot:bridge-status', function () {
 */
 
 Schedule::command('audit:prune')->dailyAt('02:40');
+
+Schedule::call(fn () => app(\App\Services\OutageMonitor::class)->check())
+    ->name('quickwash-outages')
+    ->everyMinute();

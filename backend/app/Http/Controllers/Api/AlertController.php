@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Alert;
 use App\Models\AuditLog;
+use App\Services\OutageMonitor;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 
@@ -23,8 +24,10 @@ class AlertController extends Controller
      * list, and capped so a long-running site cannot return every alert it
      * has ever recorded.
      */
-    public function index()
+    public function index(OutageMonitor $monitor)
     {
+        $monitor->check();
+
         $alerts = Cache::remember('alerts.index', self::CACHE_SECONDS, function () {
             return Alert::with(['device', 'acknowledgedBy', 'resolvedBy'])
                 ->orderByDesc('created_at')
@@ -85,6 +88,8 @@ class AlertController extends Controller
             'LOW_SOAP' => 'Low soap supply',
             'LOW_WATER' => 'Low water level',
             'SYSTEM_ALERT' => 'System',
+            'DEVICE_OFFLINE' => 'Device offline',
+            'CAMERA_UNAVAILABLE' => 'Camera unavailable',
         ];
 
         AuditLog::create([

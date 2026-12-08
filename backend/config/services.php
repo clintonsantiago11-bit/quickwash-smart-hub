@@ -17,6 +17,12 @@ return [
     |
     */
 
+    'camera' => [
+        'device_id' => env('CAMERA_MONITOR_DEVICE_ID', 'esp32_cam_1'),
+        'relay_url' => env('CAMERA_RELAY_URL'),
+        'relay_key' => env('CAMERA_RELAY_KEY'),
+    ],
+
     'naek' => [
         'ingest_key' => env('NAEK_INGEST_KEY'),
     ],

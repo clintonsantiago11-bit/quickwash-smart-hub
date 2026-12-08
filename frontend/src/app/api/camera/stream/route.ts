@@ -6,7 +6,7 @@ import { verify, readCookie } from '@/lib/camera-session';
 // spent streaming a response. 300s is the Hobby ceiling (there is no higher
 // value available on that plan), so an MJPEG stream is severed every five
 // minutes. The player treats that as "stream ended" and reconnects; see
-// MjpegPlayer's maxRetries. Stating it here so the next reader does not go
+// MjpegPlayer's reconnect logic. Stating it here so the next reader does not go
 // looking for a bug that is really the platform's limit.
 export const maxDuration = 300;
 
@@ -28,9 +28,6 @@ export const maxDuration = 300;
 // dashboard fetches this route and never the relay directly. Falling back to
 // the camera when no relay is configured keeps a LAN-only install working with
 // nothing set.
-// Absent in a cloud build unless set, which is exactly right: the UI reads
-// NEXT_PUBLIC_CAMERA_RELAY_URL purely as a yes/no marker so it can say whether
-// a relay is meant to be reachable at all.
 const CAMERA_RELAY_URL = (process.env.CAMERA_RELAY_URL || '').replace(/\/+$/, '');
 const CAMERA_RELAY_KEY = process.env.CAMERA_RELAY_KEY || '';
 
@@ -85,11 +82,13 @@ export async function GET(request: Request) {
     return new Response('Unauthorized', { status: 401 });
   }
 
+  const unavailable = (message: string, status: number, state: string) => new Response(message, {
+    status,
+    headers: { 'Cache-Control': 'no-store', 'X-QuickWash-Camera-State': state },
+  });
+
   if (activeStreams.size >= 1) {
-    return new Response('Another stream client is active. Close it first.', {
-      status: 503,
-      headers: { 'Cache-Control': 'no-store' },
-    });
+    return unavailable('Another stream client is active.', 503, 'busy');
   }
 
   // Abort upstream when the browser disconnects (expand/refresh/navigate) or
@@ -114,20 +113,18 @@ export async function GET(request: Request) {
     });
     clearTimeout(headerTimeout);
 
-    if (upstream.status === 401) {
-      // The relay refused our key. Surface that as a configuration fault rather
-      // than an empty player, because the usual cause is a mismatch between
-      // CAMERA_RELAY_KEY here and BRIDGE_API_KEY on the bridge.
+    const contentType = upstream.headers.get('content-type') ?? '';
+    if (!upstream.ok || !upstream.body || !/^multipart\/x-mixed-replace(?:\s*;|\s*$)/i.test(contentType)) {
       activeStreams.delete(conn);
-      return new Response(
-        'The camera relay rejected this deployment’s credentials. Check CAMERA_RELAY_KEY on the frontend against BRIDGE_API_KEY on the IoT bridge.',
-        { status: 502 },
-      );
-    }
-
-    if (!upstream.body) {
-      activeStreams.delete(conn);
-      return new Response(`Camera stream upstream error: ${upstream.status}`, { status: 502 });
+      request.signal.removeEventListener('abort', onClientDisconnect);
+      upstreamAbort.abort();
+      if (CAMERA_RELAY_URL && upstream.status === 503) {
+        return unavailable('The camera stream is in use.', 503, 'busy');
+      }
+      if (CAMERA_RELAY_URL && (upstream.status === 401 || upstream.status === 403)) {
+        return unavailable('The camera relay rejected its credentials.', 502, 'relay-auth');
+      }
+      return unavailable('The camera relay did not return an MJPEG stream.', 502, 'unavailable');
     }
 
     const reader = upstream.body.getReader();
@@ -171,7 +168,7 @@ export async function GET(request: Request) {
 
     return new Response(stream, {
       headers: {
-        'Content-Type': upstream.headers.get('content-type') ?? 'multipart/x-mixed-replace; boundary=frame',
+        'Content-Type': contentType,
         'Cache-Control': 'no-cache, no-store, must-revalidate',
         Connection: 'keep-alive',
       },
@@ -179,9 +176,7 @@ export async function GET(request: Request) {
   } catch {
     activeStreams.delete(conn);
     clearTimeout(headerTimeout);
-    return new Response('Camera stream unreachable. Check that the ESP32-CAM is powered on and connected.', {
-      status: 504,
-      headers: { 'Cache-Control': 'no-store' },
-    });
+    request.signal.removeEventListener('abort', onClientDisconnect);
+    return unavailable('The camera stream did not respond.', 504, 'unavailable');
   }
 }
