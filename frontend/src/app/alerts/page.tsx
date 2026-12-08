@@ -5,6 +5,7 @@ import Header from '@/components/Header';
 import { AlertTriangle, CheckCircle, Info } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { api } from '@/lib/api';
+import { alertTitle } from '@/lib/alertTitle';
 import { usePolling } from '@/lib/usePolling';
 
 interface AlertItem {
@@ -111,7 +112,7 @@ export default function AlertsPage() {
                 <div className="flex-1 min-w-0 w-full space-y-1">
                   <div className="flex flex-wrap justify-between items-start gap-2">
                     <h4 className="font-bold text-sm lg:text-base tracking-tight uppercase font-ui" style={{ color: 'var(--text-primary)' }}>
-                      {alert.type.replace('_', ' ')}
+                      {alertTitle(alert.type)}
                     </h4>
                     <span className="inline-flex items-center text-[10px] lg:text-xs font-bold px-2 py-0.5 rounded bg-[var(--bg-hover)] text-[var(--text-muted)] font-mono">
                       {alert.time}

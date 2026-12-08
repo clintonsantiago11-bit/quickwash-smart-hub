@@ -54,7 +54,7 @@ class OutageMonitorTest extends TestCase
         $this->assertDatabaseHas('alerts', [
             'device_id' => 'esp32_cam_1',
             'type' => 'CAMERA_UNAVAILABLE',
-            'message' => 'Camera monitoring is missing its relay URL. Ask an admin to configure the camera relay.',
+            'message' => 'Camera setup is incomplete. Ask your support team to connect the camera to QuickWash.',
             'resolved' => false,
         ]);
         Http::assertNothingSent();

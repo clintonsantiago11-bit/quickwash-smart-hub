@@ -22,7 +22,7 @@ export default function CamerasPage() {
   }, [expanded, panelOpen]);
 
   return <>
-    <Header title="Cameras" subtitle="Live wash bay monitoring" />
+    <Header title="Cameras" subtitle="See what is happening in the wash bay" />
     <main className="mx-auto w-full max-w-5xl p-4 sm:p-6">
       <section className={expanded ? 'fixed inset-0 z-50 flex flex-col bg-[#05070a] p-3 sm:p-6' : 'card overflow-hidden'}>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg-elevated)] px-4 py-3">
@@ -35,7 +35,7 @@ export default function CamerasPage() {
             )}
             <button type="button" className="btn btn-ghost min-h-11 gap-2 px-3" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
               {expanded ? <X size={16} aria-hidden="true" /> : <Maximize2 size={16} aria-hidden="true" />}
-              {expanded ? 'Close expanded view' : 'Expand'}
+              {expanded ? 'Exit full screen' : 'Full screen'}
             </button>
           </div>
         </div>

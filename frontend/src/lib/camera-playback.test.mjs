@@ -21,3 +21,11 @@ test('the video proxy rejects non-video relay responses', () => {
   assert.match(route, /!upstream\.ok/);
   assert.match(route, /multipart\\\/x-mixed-replace/);
 });
+
+test('a missing camera connection is reported as a setup problem', () => {
+  const route = source('../app/api/camera/stream/route.ts');
+  assert.doesNotMatch(route, /192\.168\.1\.7/);
+  assert.match(route, /503, 'setup'/);
+  const player = source('../components/MjpegPlayer.tsx');
+  assert.match(player, /Camera setup is incomplete/);
+});

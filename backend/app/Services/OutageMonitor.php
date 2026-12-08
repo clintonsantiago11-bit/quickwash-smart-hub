@@ -28,7 +28,7 @@ class OutageMonitor
                 $changed = $this->updateAlert(
                     $device,
                     'DEVICE_OFFLINE',
-                    $device->last_seen->lt($cutoff) ? "{$device->name} stopped reporting. Check its power, Wi-Fi, and IoT bridge." : null,
+                    $device->last_seen->lt($cutoff) ? "{$device->name} stopped sending updates. Check its power and Wi-Fi." : null,
                 ) || $changed;
             }
 
@@ -49,12 +49,12 @@ class OutageMonitor
     private function cameraProblem(?string $url): ?string
     {
         if (!$url) {
-            return 'Camera monitoring is missing its relay URL. Ask an admin to configure the camera relay.';
+            return 'Camera setup is incomplete. Ask your support team to connect the camera to QuickWash.';
         }
 
         $key = config('services.camera.relay_key');
         if (!$key) {
-            return 'Camera relay credentials are missing. Ask an admin to check the relay configuration.';
+            return 'Camera setup is incomplete. Ask your support team to finish the connection.';
         }
 
         try {
@@ -66,13 +66,13 @@ class OutageMonitor
             }
 
             if (in_array($response->status(), [401, 403], true)) {
-                return 'Camera relay rejected the monitoring credentials. Ask an admin to check the relay key.';
+                return 'QuickWash could not connect to the camera. Ask your support team to check the connection.';
             }
         } catch (ConnectionException) {
-            return 'Camera relay cannot be reached. Check the bridge, tunnel, and site internet connection.';
+            return 'QuickWash cannot reach the camera. Check the internet connection at the shop.';
         }
 
-        return 'The camera did not respond through the relay. Check the camera power and local network.';
+        return 'The camera is not responding. Check its power and Wi-Fi.';
     }
 
     private function updateAlert(Device $device, string $type, ?string $message): bool

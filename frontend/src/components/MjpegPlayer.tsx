@@ -9,11 +9,12 @@ const MAX_FRAME_BYTES = 2 * 1024 * 1024;
 
 const messages = {
   connecting: 'Connecting to camera…',
-  paused: 'Video paused while this tab is hidden.',
-  busy: 'Camera is in use by another viewer. Retrying automatically.',
-  unauthorized: 'Camera session expired. Sign in again to resume video.',
-  'relay-auth': 'The camera relay rejected its credentials.',
-  unavailable: 'Camera feed unavailable. Retrying automatically.',
+  paused: 'Video paused. Return to this tab to watch.',
+  busy: 'Someone else is watching. QuickWash will try again.',
+  unauthorized: 'Sign in again to watch the camera.',
+  'relay-auth': 'QuickWash could not connect to the camera. Contact your support team.',
+  setup: 'Camera setup is incomplete. Ask your support team to connect the camera to QuickWash.',
+  unavailable: 'The camera is not responding. Check its power and Wi-Fi. QuickWash will try again.',
   live: 'Live',
 };
 
@@ -65,6 +66,7 @@ export default function MjpegPlayer({ alt }: { alt: string }) {
             result = 'unauthorized';
             return;
           }
+          if (sessionStatus === 503) result = 'setup';
           if (sessionStatus !== 200) return;
           response = await fetch('/api/camera/stream', options);
         }
@@ -72,7 +74,7 @@ export default function MjpegPlayer({ alt }: { alt: string }) {
         if (!response.ok || !response.body) {
           const cameraState = response.headers.get('X-QuickWash-Camera-State');
           if (response.status === 401) result = 'unauthorized';
-          if (cameraState === 'busy' || cameraState === 'relay-auth') result = cameraState;
+          if (cameraState === 'busy' || cameraState === 'relay-auth' || cameraState === 'setup') result = cameraState;
           await response.body?.cancel();
           return;
         }
@@ -119,7 +121,7 @@ export default function MjpegPlayer({ alt }: { alt: string }) {
         if (!stopped && !document.hidden) {
           display(null);
           setState(result);
-          if (result !== 'unauthorized') timer = setTimeout(() => void play(), RETRY_MS);
+          if (result !== 'unauthorized' && result !== 'setup') timer = setTimeout(() => void play(), RETRY_MS);
         }
       }
     }
@@ -157,7 +159,7 @@ export default function MjpegPlayer({ alt }: { alt: string }) {
           <p role="status" className="text-sm">{messages[state]}</p>
           {state !== 'connecting' && state !== 'paused' && (
             <button type="button" className="min-h-11 rounded-lg border border-white/30 px-4 text-sm hover:bg-white/10" onClick={() => { setState('connecting'); setRetry(value => value + 1); }}>
-              Retry video
+              Try again
             </button>
           )}
         </div>

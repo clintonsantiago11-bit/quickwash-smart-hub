@@ -25,13 +25,12 @@ export const maxDuration = 300;
 // That key is sent from here, server-side, and that is the whole reason this
 // indirection exists. The browser must never hold it: a NEXT_PUBLIC_ variable
 // is inlined into the bundle and readable by anyone who opens the page, so the
-// dashboard fetches this route and never the relay directly. Falling back to
-// the camera when no relay is configured keeps a LAN-only install working with
-// nothing set.
+// dashboard fetches this route and never the relay directly. Set CAMERA_STREAM_URL
+// explicitly for LAN-only installations that can reach the camera directly.
 const CAMERA_RELAY_URL = (process.env.CAMERA_RELAY_URL || '').replace(/\/+$/, '');
 const CAMERA_RELAY_KEY = process.env.CAMERA_RELAY_KEY || '';
 
-const CAMERA_STREAM_URL = process.env.CAMERA_STREAM_URL || 'http://192.168.1.7:81/stream';
+const CAMERA_STREAM_URL = process.env.CAMERA_STREAM_URL || '';
 
 /** Resolve where the bytes actually come from, and with what credential. */
 function upstreamFor(): { target: string; headers: Record<string, string> } {
@@ -86,6 +85,10 @@ export async function GET(request: Request) {
     status,
     headers: { 'Cache-Control': 'no-store', 'X-QuickWash-Camera-State': state },
   });
+
+  if (CAMERA_RELAY_URL ? !CAMERA_RELAY_KEY : !CAMERA_STREAM_URL) {
+    return unavailable('Camera setup is incomplete.', 503, 'setup');
+  }
 
   if (activeStreams.size >= 1) {
     return unavailable('Another stream client is active.', 503, 'busy');

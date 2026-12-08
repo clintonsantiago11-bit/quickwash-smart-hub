@@ -6,6 +6,7 @@ import { useState, useEffect } from 'react';
 import { useUI } from '@/providers/UIProvider';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
+import { alertTitle } from '@/lib/alertTitle';
 import { isBridgeConfigured, socketService } from '@/lib/socket';
 
 interface HeaderProps {
@@ -200,9 +201,9 @@ export default function Header({ title, subtitle }: HeaderProps) {
           title={
             bridgeConfigured
               ? isConnected
-                ? 'The IoT bridge is streaming live updates.'
-                : 'The IoT bridge is configured but not answering.'
-              : 'No IoT bridge is configured, so there is no live feed. The dashboard still refreshes on a timer.'
+                ? 'Equipment updates are live.'
+                : 'Live equipment updates stopped. QuickWash will keep checking.'
+              : 'Live equipment updates are not set up. QuickWash checks for updates regularly.'
           }
         >
           <div
@@ -212,7 +213,7 @@ export default function Header({ title, subtitle }: HeaderProps) {
                 : 'bg-[var(--text-muted)]'
             }`}
           />
-          {bridgeConfigured ? (isConnected ? 'MQTT Online' : 'MQTT Offline') : 'No live bridge'}
+          {bridgeConfigured ? (isConnected ? 'Live updates' : 'Updates paused') : 'Live updates not set up'}
         </div>
 
         {/* Search Trigger (Mobile) */}
@@ -269,7 +270,7 @@ onClick={() => toggleDropdown('notifications')}
                 {notifications.length === 0 && alertStatus === 'ready' && (
                   <div className="p-8 text-center">
                     <CheckCircle size={24} className="mx-auto mb-2 text-[var(--success)]" />
-                    <p className="text-xs font-bold text-[var(--text-secondary)]">All clear - no active alerts</p>
+                    <p className="text-xs font-bold text-[var(--text-secondary)]">No active alerts</p>
                   </div>
                 )}
                 {notifications.map((n) => (
@@ -294,7 +295,7 @@ onClick={() => toggleDropdown('notifications')}
                         )}
                       </div>
                       <div className="min-w-0">
-                        <p className="text-xs font-bold text-[var(--text-primary)] group-hover:text-[var(--accent)] transition-colors">{n.type.replace('_', ' ')}</p>
+                        <p className="text-xs font-bold text-[var(--text-primary)] group-hover:text-[var(--accent)] transition-colors">{alertTitle(n.type)}</p>
                         <p className="text-[11px] text-[var(--text-secondary)] mt-0.5 line-clamp-1">{n.message || `Reported by ${n.device}`}</p>
                         <p className="text-[10px] text-[var(--text-muted)] mt-1 font-mono">{n.time}</p>
                       </div>
