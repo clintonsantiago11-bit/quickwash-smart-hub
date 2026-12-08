@@ -30,6 +30,7 @@ class AlertController extends Controller
 
         $alerts = Cache::remember('alerts.index', self::CACHE_SECONDS, function () {
             return Alert::with(['device', 'acknowledgedBy', 'resolvedBy'])
+                ->orderBy('resolved')
                 ->orderByDesc('created_at')
                 ->limit(self::MAX_ALERTS)
                 ->get()

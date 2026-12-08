@@ -33,7 +33,7 @@ class OutageMonitor
             }
 
             $url = config('services.camera.relay_url');
-            $camera = $url ? Device::where('type', 'camera')->find(config('services.camera.device_id')) : null;
+            $camera = Device::where('type', 'camera')->find(config('services.camera.device_id'));
             if ($camera) {
                 $changed = $this->updateAlert($camera, 'CAMERA_UNAVAILABLE', $this->cameraProblem($url)) || $changed;
             }
@@ -46,8 +46,12 @@ class OutageMonitor
         });
     }
 
-    private function cameraProblem(string $url): ?string
+    private function cameraProblem(?string $url): ?string
     {
+        if (!$url) {
+            return 'Camera monitoring is missing its relay URL. Ask an admin to configure the camera relay.';
+        }
+
         $key = config('services.camera.relay_key');
         if (!$key) {
             return 'Camera relay credentials are missing. Ask an admin to check the relay configuration.';

@@ -40,6 +40,26 @@ class OutageMonitorTest extends TestCase
         $this->assertDatabaseHas('alerts', ['device_id' => $device->id, 'type' => 'DEVICE_OFFLINE', 'resolved' => true]);
     }
 
+    public function test_missing_relay_configuration_is_reported_as_an_alert(): void
+    {
+        $facility = Facility::create(['name' => 'Wash Bay', 'status' => 'active']);
+        Device::create([
+            'id' => 'esp32_cam_1', 'facility_id' => $facility->id, 'name' => 'Bay Camera', 'type' => 'camera',
+        ]);
+        config(['services.camera.relay_url' => null, 'services.camera.relay_key' => null]);
+        Http::fake();
+
+        app(OutageMonitor::class)->check();
+
+        $this->assertDatabaseHas('alerts', [
+            'device_id' => 'esp32_cam_1',
+            'type' => 'CAMERA_UNAVAILABLE',
+            'message' => 'Camera monitoring is missing its relay URL. Ask an admin to configure the camera relay.',
+            'resolved' => false,
+        ]);
+        Http::assertNothingSent();
+    }
+
     public function test_camera_failure_and_recovery_follow_the_authenticated_relay(): void
     {
         $facility = Facility::create(['name' => 'Wash Bay', 'status' => 'active']);
