@@ -19,6 +19,8 @@ return [
 
     'camera' => [
         'device_id' => env('CAMERA_MONITOR_DEVICE_ID', 'esp32_cam_1'),
+        'cloud_url' => env('CAMERA_CLOUD_URL'),
+        'cloud_key' => env('CAMERA_CLOUD_ADMIN_KEY'),
         'relay_url' => env('CAMERA_RELAY_URL'),
         'relay_key' => env('CAMERA_RELAY_KEY'),
     ],

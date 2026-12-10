@@ -1,0 +1,19 @@
+# Standalone QuickWash camera
+
+The AI Thinker ESP32-CAM records without a PC or internet. The existing LAN camera page stays active until the standalone feature flag is enabled.
+
+## Bench check
+
+- Compile `firmware/quickwash_camera` for `esp32:esp32:esp32cam`. Use the same board profile for the initial upload. Install a reliably powered camera and a FAT32 microSD card with at least 2 GB free. Shut the camera off before inserting or removing the card.
+- Run `node --test camera-cloud/test/camera.test.mjs`. The frontend tests include a recording parser fixture. Run the existing backend `OutageMonitorTest` with PDO SQLite and an isolated in-memory database.
+- Recording produces ~2 JPEG frames per second at 320 × 240. Each part contains repeated records with a little-endian 32-bit millisecond offset, a little-endian 32-bit JPEG byte count, and JPEG bytes. Each complete minute is renamed from a temporary file. After power loss, the firmware recovers fully closed parts. When the internet is unavailable it keeps the newest completed recording and the active recording on the card.
+- Watch actual one-hour and 30-minute clips before fleet use. Verify local recording with the internet off, wrong-password recovery, power-cycle recovery, first upload and replacement, and live viewing from mobile data with the PC off. This release has one configured camera and no audio.
+
+## Cloudflare and dashboard activation
+
+1. Check R2 account usage before enabling storage. Create a private **R2 Standard** bucket named in `wrangler.toml`, with public access disabled. Deploy the Worker on **Workers Free**. Set `DASHBOARD_ORIGIN` to the canonical HTTPS QuickWash origin, without a trailing slash. Use different strong random values for Worker secrets `CAMERA_DEVICE_KEY` and `CAMERA_ADMIN_KEY`. The firmware sends updates and JPEG frames over outbound HTTPS, and browsers receive live frames over an authenticated WebSocket. No port forwarding, LAN relay or always-on PC is required.
+2. During the initial bench setup, connect the camera to USB serial at 115200 baud. Send `FACTORY` followed by the HTTPS Worker URL, device key, a unique 12–63 character camera setup network password, and the trusted root certificate for the Worker hostname. Send the certificate as its Base64 body on one line without the PEM headers. Send one field per line. Keep all inputs out of source control and deployment logs. Pass the setup network name and password to the installer privately. Restart the camera when factory setup succeeds. Regular Wi-Fi changes need only the browser.
+3. On Vercel set server-side `CAMERA_CLOUD_URL` and `CAMERA_CLOUD_ADMIN_KEY` for production, then set the build-time `NEXT_PUBLIC_STANDALONE_CAMERA=true`. Retain the existing production `CAMERA_SESSION_SECRET`. Use the same camera URL and admin credential on Render to switch the existing camera outage alert to the standalone camera. Deploy and sign in as an admin to verify the page.
+4. Restart the installed camera, join the temporary setup network on a phone, and open the Cameras page instructions or the camera setup page at `http://192.168.4.1/`. Choose or enter a supported 2.4 GHz Wi-Fi name and enter its password. When setup says Wi-Fi saved, put the phone back on its normal network. First cloud connection needs internet access, DNS, and time synchronization. If recording completes before the clock is set, QuickWash omits the unverified start time.
+
+The Worker keeps the most recent completed recording private, validates each stored part before publishing the new clip, and deletes the old clip after publication. Staging plus retained uploads are limited to 1 GiB for this camera. Viewer access requires the QuickWash admin role. Live viewing stops after up to 7,200 delivered frames per UTC day, approximately one hour at the target frame rate. R2's free allowance is account-wide. No Cloudflare Stream subscription is needed.

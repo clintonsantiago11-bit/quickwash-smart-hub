@@ -45,3 +45,6 @@ devserver.log
 prod.log
 api.log
 api_err.log
+
+# Local Cloudflare development cache
+.wrangler/

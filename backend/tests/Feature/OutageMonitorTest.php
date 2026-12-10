@@ -60,6 +60,28 @@ class OutageMonitorTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_standalone_camera_reports_a_missing_card_and_resolves_after_recovery(): void
+    {
+        $facility = Facility::create(['name' => 'Wash Bay', 'status' => 'active']);
+        Device::create([
+            'id' => 'esp32_cam_1', 'facility_id' => $facility->id, 'name' => 'Bay Camera', 'type' => 'camera',
+        ]);
+        config(['services.camera.cloud_url' => 'https://camera.example.test', 'services.camera.cloud_key' => 'test-key']);
+        Http::fake(['camera.example.test/camera/status' => Http::sequence()
+            ->push(['reachable' => true, 'card' => false])->push(['reachable' => true, 'card' => true])]);
+        $monitor = app(OutageMonitor::class);
+        $monitor->check();
+        Http::assertSent(fn ($request) => $request->hasHeader('Authorization', 'Bearer test-key'));
+        $this->assertDatabaseHas('alerts', [
+            'type' => 'CAMERA_UNAVAILABLE', 'message' => 'Insert a memory card and restart the camera to start recording.',
+            'resolved' => false,
+        ]);
+
+        $this->travel(1)->minutes();
+        $monitor->check();
+        $this->assertDatabaseHas('alerts', ['type' => 'CAMERA_UNAVAILABLE', 'resolved' => true]);
+    }
+
     public function test_camera_failure_and_recovery_follow_the_authenticated_relay(): void
     {
         $facility = Facility::create(['name' => 'Wash Bay', 'status' => 'active']);

@@ -4,8 +4,19 @@ import { useEffect, useState } from 'react';
 import { Maximize2, Settings, X } from 'lucide-react';
 import Header from '@/components/Header';
 import MjpegPlayer from '@/components/MjpegPlayer';
+import StandaloneCamera from '@/components/StandaloneCamera';
 
 export default function CamerasPage() {
+  if (process.env.NEXT_PUBLIC_STANDALONE_CAMERA === 'true') {
+    return <>
+      <Header title="Cameras" subtitle="Watch the vending area" />
+      <main className="mx-auto w-full max-w-5xl p-4 sm:p-6"><StandaloneCamera /></main>
+    </>;
+  }
+  return <LegacyCameraPage />;
+}
+
+function LegacyCameraPage() {
   const [expanded, setExpanded] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
 

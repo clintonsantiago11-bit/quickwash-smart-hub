@@ -1,0 +1,19 @@
+name = "quickwash-camera"
+main = "src/worker.mjs"
+compatibility_date = "2026-12-10"
+
+[vars]
+CAMERA_ID = "esp32_cam_1"
+DASHBOARD_ORIGIN = "https://quickwash-smart-hub.vercel.app"
+
+[[r2_buckets]]
+binding = "VIDEO"
+bucket_name = "quickwash-camera-recordings"
+
+[[durable_objects.bindings]]
+name = "CAMERA"
+class_name = "Camera"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Camera"]

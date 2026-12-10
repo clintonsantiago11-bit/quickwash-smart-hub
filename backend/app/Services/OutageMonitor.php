@@ -32,10 +32,11 @@ class OutageMonitor
                 ) || $changed;
             }
 
-            $url = config('services.camera.relay_url');
+            $cloudUrl = config('services.camera.cloud_url');
+            $url = $cloudUrl ?: config('services.camera.relay_url');
             $camera = Device::where('type', 'camera')->find(config('services.camera.device_id'));
             if ($camera) {
-                $changed = $this->updateAlert($camera, 'CAMERA_UNAVAILABLE', $this->cameraProblem($url)) || $changed;
+                $changed = $this->updateAlert($camera, 'CAMERA_UNAVAILABLE', $this->cameraProblem($url, (bool) $cloudUrl)) || $changed;
             }
 
             if ($changed) {
@@ -46,22 +47,25 @@ class OutageMonitor
         });
     }
 
-    private function cameraProblem(?string $url): ?string
+    private function cameraProblem(?string $url, bool $standalone): ?string
     {
         if (!$url) {
             return 'Camera setup is incomplete. Ask your support team to connect the camera to QuickWash.';
         }
 
-        $key = config('services.camera.relay_key');
+        $key = config($standalone ? 'services.camera.cloud_key' : 'services.camera.relay_key');
         if (!$key) {
             return 'Camera setup is incomplete. Ask your support team to finish the connection.';
         }
 
         try {
-            $response = Http::withHeaders(['x-api-key' => $key])->withoutRedirecting()
+            $response = Http::withHeaders($standalone ? ['Authorization' => 'Bearer ' . $key] : ['x-api-key' => $key])->withoutRedirecting()
                 ->connectTimeout(2)->timeout(4)->get(rtrim($url, '/') . '/camera/status');
 
             if ($response->successful() && $response->json('reachable') === true) {
+                if ($standalone && $response->json('card') === false) {
+                    return 'Insert a memory card and restart the camera to start recording.';
+                }
                 return null;
             }
 
