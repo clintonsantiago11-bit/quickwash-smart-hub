@@ -1,8 +1,9 @@
 "use client";
 
 import Header from '@/components/Header';
+import { inDemoMode, toggleDemoMode } from '@/lib/demo-data.mjs';
 import { Settings as SettingsIcon, Save, CheckCircle, AlertTriangle, Info, User } from 'lucide-react';
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useSyncExternalStore } from 'react';
 import { api } from '@/lib/api';
 import { usePolling } from '@/lib/usePolling';
 import { ErrorState } from '@/components/ui/ErrorState';
@@ -236,6 +237,7 @@ export default function SettingsPage() {
       <>
         <Header title="System Settings" subtitle="Configure platform parameters" />
         <main className="flex-1 p-4 md:p-6 w-full max-w-4xl mx-auto">
+          <SampleDataButton />
           <ErrorState
             message={loadError}
             onRetry={() => {
@@ -252,6 +254,7 @@ export default function SettingsPage() {
     <>
       <Header title="System Settings" subtitle="Configure platform parameters" />
       <main className="flex-1 p-3 sm:p-4 md:p-6 w-full max-w-4xl mx-auto overflow-x-hidden">
+        <SampleDataButton />
         <div className="card p-4 sm:p-8 space-y-8 sm:space-y-12">
 
           {loading ? (
@@ -516,4 +519,15 @@ export default function SettingsPage() {
       </main>
     </>
   );
+}
+const subscribeToSampleMode = () => () => {};
+const sampleModeOnServer = () => false;
+
+function SampleDataButton() {
+  const enabled = useSyncExternalStore(subscribeToSampleMode, inDemoMode, sampleModeOnServer);
+  return <div className="mb-3 flex justify-end">
+    <button type="button" className="btn btn-ghost min-h-10 px-3 text-xs" onClick={() => toggleDemoMode()}>
+      {enabled ? 'Use live data' : 'Use sample data'}
+    </button>
+  </div>;
 }

@@ -33,6 +33,23 @@ export function normalizeSupplies(
 
 export type BayStatus = 'active' | 'available' | 'error';
 
+export type NaekActivity = {
+  credits: number | null;
+  last_seen_at: string | null;
+  activity_until?: string | null;
+  active_product?: string | null;
+};
+
+export function naekUsage(activity: NaekActivity | null, now: number) {
+  const seenAt = Date.parse(activity?.last_seen_at ?? '');
+  if (!Number.isFinite(seenAt) || now - seenAt > 90_000) return null;
+  if (Date.parse(activity?.activity_until ?? '') > now) {
+    return { label: 'Wash activity detected', product: activity?.active_product ?? null };
+  }
+  if (Number(activity?.credits) > 0) return { label: 'Payment received', product: null };
+  return null;
+}
+
 /**
  * The wash bay card follows whichever machine is actually reporting. A jam or a
  * running cycle from the wash controller wins; otherwise a reachable NAEK
@@ -42,11 +59,13 @@ export type BayStatus = 'active' | 'available' | 'error';
 export function resolveBayStatus(input: {
   esp32Status: BayStatus | null;
   naekOnline: boolean;
+  naekBusy?: boolean;
 }): { status: BayStatus; hasStatus: boolean; online: boolean } {
-  if (input.esp32Status) {
+  if (input.esp32Status === 'active' || input.esp32Status === 'error') {
     return { status: input.esp32Status, hasStatus: true, online: true };
   }
-  if (input.naekOnline) return { status: 'available', hasStatus: true, online: true };
+  if (input.naekOnline && input.naekBusy) return { status: 'active', hasStatus: true, online: true };
+  if (input.esp32Status || input.naekOnline) return { status: 'available', hasStatus: true, online: true };
   return { status: 'available', hasStatus: false, online: false };
 }
 

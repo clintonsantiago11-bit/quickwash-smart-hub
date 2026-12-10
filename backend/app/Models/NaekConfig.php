@@ -13,8 +13,18 @@ class NaekConfig extends Model
 
     protected $fillable = [
         'device_id', 'shop_name', 'lcd_sleep_min',
-        'credits', 'total_sales', 'sync_pending', 'last_seen_at',
+        'credits', 'total_sales', 'sync_pending', 'last_seen_at', 'activity_until', 'active_product',
     ];
+
+    public function activity(): array
+    {
+        return [
+            'credits' => $this->credits,
+            'last_seen_at' => $this->last_seen_at?->toIso8601String(),
+            'activity_until' => $this->activity_until?->toIso8601String(),
+            'active_product' => $this->active_product,
+        ];
+    }
 
     protected $casts = [
         'lcd_sleep_min' => 'integer',
@@ -22,5 +32,6 @@ class NaekConfig extends Model
         'total_sales' => 'integer',
         'sync_pending' => 'boolean',
         'last_seen_at' => 'datetime',
+        'activity_until' => 'datetime',
     ];
 }

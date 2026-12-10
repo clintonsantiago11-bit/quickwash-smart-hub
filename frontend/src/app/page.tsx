@@ -18,7 +18,8 @@ import { api } from '@/lib/api';
 import { inDemoMode } from '@/lib/demo-data.mjs';
 import { socketService } from '@/lib/socket';
 import {
-  naekLastCycle,
+  naekUsage,
+  type NaekActivity,
   normalizeSupplies,
   resolveBayStatus,
   type BayStatus,
@@ -76,6 +77,9 @@ export default function DashboardPage() {
   const [temperature, setTemperature] = useState<number | null>(null);
   const [esp32Status, setEsp32Status] = useState<BayStatus | null>(null);
   const [naekOnline, setNaekOnline] = useState(false);
+  const [naekActivity, setNaekActivity] = useState<NaekActivity | null>(null);
+  const [activityClock, setActivityClock] = useState(0);
+  const [controllerOnline, setControllerOnline] = useState(false);
   const [cycle, setCycle] = useState<BayCycleState>(defaultCycle);
   const [bayName, setBayName] = useState('');
   const [attention, setAttention] = useState<{ id: number; device: string; severity: string; message: string }[]>([]);
@@ -99,6 +103,12 @@ export default function DashboardPage() {
           color: STAT_ICONS[s.label]?.color ?? 'var(--text-muted)',
         })));
         setAttention(data.attention ?? []);
+        const activity: NaekActivity | null = data.naek_activity ?? null;
+        const seen = Date.parse(activity?.last_seen_at ?? '');
+        if (activity && Number.isFinite(seen)) {
+          setNaekActivity(previous => seen >= (Date.parse(previous?.last_seen_at ?? '') || 0) ? activity : previous);
+        }
+        setActivityClock(Date.now());
         setSupplies(normalizeSupplies(data.supplies));
         setFlowRate(data.flow_rate);
         setTemperature(data.temperature);
@@ -130,6 +140,7 @@ export default function DashboardPage() {
 
         const bayDevice = devices.find((d: DeviceItem) => d.id === BAY_DEVICE_ID);
         if (bayDevice) setBayName(bayDevice.name || 'Main Wash Bay');
+        setControllerOnline(bayDevice?.status === 'online');
         if (bayDevice?.status !== 'online') setEsp32Status(null);
       } catch {
         setDevicesFailed(true);
@@ -192,6 +203,7 @@ export default function DashboardPage() {
       if (deviceId !== BAY_DEVICE_ID) return;
 
       if (category === 'status') {
+        setControllerOnline(true);
         const d = msg.data as Record<string, unknown>;
         const rawStatus = String(d.status ?? 'available');
         setEsp32Status(rawStatus === 'error' ? 'error' : rawStatus === 'active' ? 'active' : 'available');
@@ -227,10 +239,17 @@ export default function DashboardPage() {
         setNaekOnline(true);
         setBayName((prev) => prev || 'NAEK 3-in-1 Carwash Timer');
       }
-      const lastCycle = naekLastCycle(payload?.events);
-      if (lastCycle) {
-        setCycle((prev) => ({ ...prev, currentCycle: lastCycle, cycleType: 'NAEK' }));
-      }
+      if (!payload.snapshot) return;
+      const received = Date.parse(payload.timestamp);
+      if (!Number.isFinite(received)) return;
+      const reported = payload.snapshot.activity;
+      setNaekActivity(previous => previous && Date.parse(previous.last_seen_at ?? '') > received ? previous : {
+        credits: payload.snapshot.credits,
+        last_seen_at: payload.timestamp,
+        activity_until: reported ? new Date(received + reported.seconds * 1000).toISOString() : null,
+        active_product: reported?.product ?? null,
+      });
+      setActivityClock(Date.now());
     });
     return () => unsub();
   }, []);
@@ -248,7 +267,17 @@ export default function DashboardPage() {
     }
   };
 
-  const { status: bayStatus, hasStatus, online: bayOnline } = resolveBayStatus({ esp32Status, naekOnline });
+  useEffect(() => {
+    if (!naekActivity?.activity_until) return;
+    const delay = Date.parse(naekActivity.activity_until) - Date.now();
+    if (delay <= 0) return;
+    const timer = setTimeout(() => setActivityClock(Date.now()), delay + 50);
+    return () => clearTimeout(timer);
+  }, [naekActivity]);
+
+  const naekInUse = naekUsage(naekActivity, activityClock);
+  const usesNaekStatus = naekOnline && !!naekInUse && esp32Status !== 'active' && esp32Status !== 'error';
+  const { status: bayStatus, hasStatus, online: bayOnline } = resolveBayStatus({ esp32Status, naekOnline, naekBusy: !!naekInUse });
 
   const readingStatus = (recordedAt: number | null) => {
     if (recordedAt === null) return 'No reading timestamp available';
@@ -260,6 +289,7 @@ export default function DashboardPage() {
   const deviceStatus = devicesFailed ? 'Status unavailable' : !devicesKnown ? 'Checking status' : bayOnline ? 'Online' : 'Offline';
   const statusLabel =
     !hasStatus ? '—' :
+    usesNaekStatus ? 'In use' :
     bayStatus === 'active' ? 'Active' :
     bayStatus === 'error' ? 'Jam Detected' : 'Available';
   const statusColor =
@@ -267,14 +297,14 @@ export default function DashboardPage() {
     bayStatus === 'error' ? 'var(--danger)' : 'var(--text-muted)';
 
   const controlAction =
-    bayStatus === 'error' ? 'reset_jam' :
-    bayStatus === 'active' ? 'emergency_stop' : 'trigger_wash';
+    esp32Status === 'error' ? 'reset_jam' :
+    esp32Status === 'active' ? 'emergency_stop' : 'trigger_wash';
   const controlLabel =
-    bayStatus === 'error' ? 'Reset Jam' :
-    bayStatus === 'active' ? 'Stop Wash' : 'Start Wash';
+    esp32Status === 'error' ? 'Reset Jam' :
+    esp32Status === 'active' ? 'Stop Wash' : 'Start Wash';
   const ControlIcon =
-    bayStatus === 'error' ? RotateCcw :
-    bayStatus === 'active' ? Square : Play;
+    esp32Status === 'error' ? RotateCcw :
+    esp32Status === 'active' ? Square : Play;
 
   return (
     <>
@@ -391,28 +421,28 @@ export default function DashboardPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 w-full max-w-md">
                   <div className="p-4 rounded-2xl bg-[var(--bg-input)] border border-[var(--border)]">
                     <p className="text-[10px] font-bold text-[var(--text-muted)] uppercase mb-1">Selected Cycle</p>
-                    <p className="font-bold text-[var(--text-primary)]">{cycle.currentCycle}</p>
+                    <p className="font-bold text-[var(--text-primary)]">{usesNaekStatus ? naekInUse.product ?? 'Waiting for a wash choice' : cycle.currentCycle}</p>
                   </div>
                   <div className="p-4 rounded-2xl bg-[var(--bg-input)] border border-[var(--border)]">
                     <p className="text-[10px] font-bold text-[var(--text-muted)] uppercase mb-1">Wash Type</p>
-                    <p className="font-bold text-[var(--text-primary)]">{cycle.cycleType}</p>
+                    <p className="font-bold text-[var(--text-primary)]">{usesNaekStatus ? 'NAEK timer' : cycle.cycleType}</p>
                   </div>
                   <div className="p-4 rounded-2xl bg-[var(--bg-input)] border border-[var(--border)]">
                     <p className="text-[10px] font-bold text-[var(--text-muted)] uppercase mb-1">Progress</p>
                     <p className="font-bold font-mono" style={{ color: bayStatus === 'active' ? 'var(--accent)' : 'var(--text-primary)' }}>
-                      {bayStatus === 'active' ? `${Math.round(cycle.progress)}%` : '—'}
+                      {esp32Status === 'active' ? `${Math.round(cycle.progress)}%` : '—'}
                     </p>
                   </div>
                 </div>
 
                 <button
                   onClick={() => sendBayCommand(controlAction)}
-                  disabled={!canCommand || devicesFailed || !bayOnline || sendingCommand}
+                  disabled={!canCommand || devicesFailed || !controllerOnline || usesNaekStatus || sendingCommand}
                   className="btn btn-primary w-full max-w-md mt-8 py-4 sm:py-5 flex items-center justify-center gap-3 text-lg transition-all disabled:opacity-40 disabled:cursor-not-allowed"
                   style={!bayOnline ? { background: 'var(--border)', color: 'var(--text-muted)', boxShadow: 'none' } : undefined}
                 >
                   <ControlIcon size={20} fill="currentColor" />
-                  {sendingCommand ? 'Sending…' : deviceStatus !== 'Online' ? deviceStatus : !canCommand ? 'Admin or manager required' : controlLabel}
+                  {sendingCommand ? 'Sending…' : usesNaekStatus ? naekInUse.label : !controllerOnline ? 'Wash controls offline' : !canCommand ? 'Admin or manager required' : controlLabel}
                 </button>
                 {commandFeedback && <p role="status" className="mt-2 text-sm">{commandFeedback}</p>}
               </div>

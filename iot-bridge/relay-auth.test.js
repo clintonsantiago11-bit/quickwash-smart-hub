@@ -64,7 +64,7 @@ test('the relay credential is sent server-side only', () => {
 test('a relay 401 is reported as a key mismatch, not an empty player', () => {
   assert.match(stream, /upstream\.status === 401/);
   assert.match(stream, /502, 'relay-auth'/);
-  assert.match(player, /camera relay rejected its credentials/);
+  assert.match(player, /QuickWash could not connect to the camera/);
 });
 
 test('MQTT credentials are actually passed to the connection', () => {

@@ -16,7 +16,7 @@ class NaekConfigController extends Controller
      */
     public function show(Request $request)
     {
-        $deviceId = $request->query('device_id', 'naek_carwash_1');
+        $deviceId = $request->query('device_id', $request->input('device_id', 'naek_carwash_1'));
 
         $config = NaekConfig::firstOrCreate(
             ['device_id' => $deviceId],
@@ -28,10 +28,9 @@ class NaekConfigController extends Controller
             'device_id' => $deviceId,
             'shop_name' => $config->shop_name,
             'lcd_sleep_min' => $config->lcd_sleep_min,
-            'credits' => $config->credits,
+            ...$config->activity(),
             'total_sales' => $config->total_sales,
             'sync_pending' => (bool) $config->sync_pending,
-            'last_seen_at' => $config->last_seen_at,
             'products' => $products->map(fn ($p) => [
                 'slot' => $p->slot,
                 'name' => $p->name,
@@ -67,7 +66,8 @@ class NaekConfigController extends Controller
         ]);
 
         DB::transaction(function () use ($validated, $deviceId) {
-            $config = NaekConfig::firstOrCreate(['device_id' => $deviceId]);
+            NaekConfig::firstOrCreate(['device_id' => $deviceId]);
+            $config = NaekConfig::whereKey($deviceId)->lockForUpdate()->firstOrFail();
 
             if (array_key_exists('shop_name', $validated)) {
                 $config->shop_name = $validated['shop_name'];
@@ -81,15 +81,17 @@ class NaekConfigController extends Controller
 
             foreach ($validated['products'] ?? [] as $prod) {
                 $slot = $prod['slot'];
-                $p = NaekProduct::firstOrNew(['device_id' => $deviceId, 'slot' => $slot]);
-                $p->name = $prod['name'];
-                $p->rate = $prod['rate'];
-                $p->duration_seconds = $prod['duration_seconds'];
+                $values = [
+                    'name' => $prod['name'],
+                    'rate' => $prod['rate'],
+                    'duration_seconds' => $prod['duration_seconds'],
+                    'sync_pending' => true,
+                    'updated_at' => now(),
+                ];
                 if (array_key_exists('pause_enabled', $prod)) {
-                    $p->pause_enabled = $prod['pause_enabled'];
+                    $values['pause_enabled'] = $prod['pause_enabled'];
                 }
-                $p->sync_pending = true;
-                $p->save();
+                DB::table('naek_products')->updateOrInsert(['device_id' => $deviceId, 'slot' => $slot], $values);
             }
         });
 

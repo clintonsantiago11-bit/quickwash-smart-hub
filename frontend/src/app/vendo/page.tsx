@@ -6,6 +6,7 @@ import NaekConfigCard from '@/components/NaekConfigCard';
 import { Clock, Droplets, Save, Timer, Wind } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api } from '@/lib/api';
+import { inDemoMode } from '@/lib/demo-data.mjs';
 import { usePolling } from '@/lib/usePolling';
 
 const cycles = [
@@ -53,7 +54,7 @@ export default function ConfigurePage() {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void refresh();
-    void api.getProfile().then(profile => setCanEdit(['admin', 'manager'].includes(profile.role))).catch(() => {});
+    void api.getProfile().then(profile => setCanEdit(!inDemoMode() && ['admin', 'manager'].includes(profile.role))).catch(() => {});
   }, []);
   usePolling(refresh, { everyMs: 15000, jitterMs: 3000 });
 

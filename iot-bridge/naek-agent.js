@@ -55,7 +55,8 @@ let running = false;
 let prev = null;
 let consecutiveFailures = 0;
 let lastOfflineAudit = 0;
-let applyingPending = false;
+let polling = false;
+let latestActivity = null;
 
 function parseNaekPage(html) {
   if (!html || !html.includes('NAEK')) throw new Error('Response does not look like a NAEK page');
@@ -144,6 +145,24 @@ function diffSnapshots(curr, prevSnap) {
   return events;
 }
 
+function nextActivity(events, previous, now = Date.now()) {
+  const sale = events.find(event => event.type === 'sale' && event.durationSeconds > 0);
+  if (sale) {
+    return { product: sale.product, until: now + Math.min(sale.durationSeconds, 3600) * 1000 };
+  }
+  return previous?.until > now ? previous : null;
+}
+
+function matchesDesired(snapshot, desired) {
+  return snapshot.shopName === desired.config.shop_name && snapshot.lcdSleep === desired.config.lcd_sleep_min
+    && snapshot.products.length === desired.products.length
+    && desired.products.every(product => {
+      const actual = snapshot.products.find(item => item.slot === product.slot);
+      return actual && actual.name === product.name && actual.rate === product.rate
+        && actual.duration === product.duration_seconds && actual.pause === Boolean(product.pause_enabled);
+    });
+}
+
 async function persistEventDb(ev) {
   try {
     if (ev.type === 'sale') {
@@ -166,13 +185,14 @@ async function persistEventDb(ev) {
     // Editable fields (shop_name/lcd_sleep_min) only follow the device when
     // no dashboard edit is pending (sync_pending=0).
     await db.pool.execute(
-      `INSERT INTO naek_config (device_id, shop_name, lcd_sleep_min, credits, total_sales, last_seen_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, NOW(), NOW())
+      `INSERT INTO naek_config (device_id, shop_name, lcd_sleep_min, credits, total_sales, activity_until, active_product, last_seen_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? SECOND), ?, NOW(), NOW())
        ON DUPLICATE KEY UPDATE
          credits=VALUES(credits), total_sales=VALUES(total_sales), last_seen_at=NOW(), updated_at=NOW(),
+         activity_until=VALUES(activity_until), active_product=VALUES(active_product),
          shop_name=IF(sync_pending=1, shop_name, VALUES(shop_name)),
          lcd_sleep_min=IF(sync_pending=1, lcd_sleep_min, VALUES(lcd_sleep_min))`,
-      [NAEK_DEVICE_ID, snapshot.shopName, snapshot.lcdSleep, snapshot.credits, snapshot.totalSales]
+      [NAEK_DEVICE_ID, snapshot.shopName, snapshot.lcdSleep, snapshot.credits, snapshot.totalSales, snapshot.activity?.seconds ?? null, snapshot.activity?.product ?? null]
     );
     for (let slot = 0; slot < snapshot.products.length; slot++) {
       const p = snapshot.products[slot];
@@ -208,8 +228,7 @@ async function readDesiredDb() {
   return { config: cfg[0] || { shop_name: '', lcd_sleep_min: 60 }, products: prods };
 }
 
-async function writeProductValuesToDevice() {
-  const desired = await readDesiredDb();
+async function writeProductValuesToDevice(desired) {
   const form = new FormData();
   form.append('shopName', desired.config.shop_name || '');
   form.append('lcdSleep', String(desired.config.lcd_sleep_min ?? 60));
@@ -224,10 +243,18 @@ async function writeProductValuesToDevice() {
   if (!res.ok) throw new Error(`/save HTTP ${res.status}`);
 }
 
-async function clearPendingDb() {
+async function clearPendingDb(desired) {
   try {
-    await db.pool.execute('UPDATE naek_config SET sync_pending = 0 WHERE device_id = ?', [NAEK_DEVICE_ID]);
-    await db.pool.execute('UPDATE naek_products SET sync_pending = 0 WHERE device_id = ?', [NAEK_DEVICE_ID]);
+    await db.pool.execute(
+      'UPDATE naek_config SET sync_pending = 0 WHERE device_id = ? AND shop_name = ? AND lcd_sleep_min = ?',
+      [NAEK_DEVICE_ID, desired.config.shop_name, desired.config.lcd_sleep_min]
+    );
+    for (const product of desired.products) {
+      await db.pool.execute(
+        'UPDATE naek_products SET sync_pending = 0 WHERE device_id = ? AND slot = ? AND name = ? AND rate = ? AND duration_seconds = ? AND pause_enabled = ?',
+        [NAEK_DEVICE_ID, product.slot, product.name, product.rate, product.duration_seconds, product.pause_enabled]
+      );
+    }
   } catch (e) {
     console.error('[NAEK] clear pending failed:', e.message);
   }
@@ -286,7 +313,7 @@ async function markDeviceOffline(reason) {
   }
 }
 
-async function poll() {
+async function readAndSync() {
   let html;
   try {
     html = await fetchNaekPage();
@@ -309,34 +336,56 @@ async function poll() {
 
   // 1) Persist observed state + detect sale/reset events
   const events = prev ? diffSnapshots(snapshot, prev) : [];
+  const now = Date.now();
+  latestActivity = nextActivity(events, latestActivity, now);
+  snapshot.activity = latestActivity ? {
+    product: latestActivity.product,
+    seconds: Math.ceil((latestActivity.until - now) / 1000),
+  } : null;
+  let desired = null;
   if (NAEK_SINK === 'db') {
     await writeSnapshotDb(snapshot);
     for (const ev of events) await persistEventDb(ev);
+    if (await hasPendingDb()) desired = await readDesiredDb();
   } else {
-    await pushSnapshotApi(snapshot, events);
+    const result = await pushSnapshotApi(snapshot, events);
+    desired = result?.pending;
   }
 
   prev = snapshot;
 
-  // 2) Reconcile pending dashboard edits (db mode): desired state -> device
-  if (NAEK_SINK === 'db' && !applyingPending && (await hasPendingDb())) {
-    applyingPending = true;
+  if (desired?.products.length === 3 && snapshot.products.length === 3 && !snapshot.credits && !snapshot.activity) {
     try {
-      console.log('[NAEK] Applying pending dashboard config to device...');
-      await writeProductValuesToDevice();
-      await clearPendingDb();
-      snapshot = await (async () => { try { return parseNaekPage(await fetchNaekPage()); } catch { return snapshot; } })();
-      await writeSnapshotDb(snapshot);
+      await writeProductValuesToDevice(desired);
+      if (NAEK_SINK === 'db') {
+        const confirmed = parseNaekPage(await fetchNaekPage());
+        if (matchesDesired(confirmed, desired)) await clearPendingDb(desired);
+      }
+      // Cloud pending flags clear when the next poll observes the desired values.
     } catch (error) {
-      console.error('[NAEK] Failed to apply config to device:', error.message);
-      await db.createAuditLog('System', 'NAEK_SYNC_ERROR', `Failed to push dashboard config to the ${NAEK_DEVICE_NAME}: ${error.message}`);
-    } finally { applyingPending = false; }
+      console.error('[NAEK] Could not sync settings:', error.message);
+      if (NAEK_SINK === 'db') {
+        await db.createAuditLog('System', 'NAEK_SYNC_ERROR', `Failed to push dashboard config to the ${NAEK_DEVICE_NAME}: ${error.message}`);
+      }
+    }
   }
 
   // 3) Emit live updates to browsers
   if (io) {
     io.emit('naek_update', { deviceId: NAEK_DEVICE_ID, snapshot, events, timestamp: new Date().toISOString() });
     emitConfig(snapshot);
+  }
+}
+
+async function poll() {
+  if (polling) return;
+  polling = true;
+  try {
+    await readAndSync();
+  } catch (error) {
+    console.error('[NAEK] Poll failed:', error.message);
+  } finally {
+    polling = false;
   }
 }
 
@@ -365,4 +414,4 @@ function stop() {
   running = false;
 }
 
-module.exports = { start, stop, poll, parseNaekPage, diffSnapshots };
+module.exports = { start, stop, poll, parseNaekPage, diffSnapshots, nextActivity, matchesDesired };

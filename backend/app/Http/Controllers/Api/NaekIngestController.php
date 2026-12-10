@@ -7,6 +7,7 @@ use App\Models\AuditLog;
 use App\Models\Device;
 use App\Models\VendingTransaction;
 use App\Models\WashLog;
+use App\Services\NaekMirror;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 
@@ -21,7 +22,7 @@ use Illuminate\Support\Facades\Log;
  */
 class NaekIngestController extends Controller
 {
-    public function store(Request $request)
+    public function store(Request $request, NaekMirror $mirror)
     {
         $expected = (string) config('services.naek.ingest_key', '');
 
@@ -52,7 +53,14 @@ class NaekIngestController extends Controller
             'snapshot.shopName' => 'nullable|string|max:100',
             'snapshot.credits' => 'nullable|integer|min:0',
             'snapshot.totalSales' => 'nullable|integer|min:0',
-            'snapshot.products' => 'required|array|min:1',
+            'snapshot.lcdSleep' => 'nullable|integer|min:1|max:720',
+            'snapshot.activity' => 'nullable|array',
+            'snapshot.activity.seconds' => 'required_with:snapshot.activity|integer|between:1,3600',
+            'snapshot.activity.product' => 'nullable|string|max:50',
+            'snapshot.products' => 'required|array|min:1|max:3',
+            'snapshot.products.*.slot' => 'sometimes|integer|between:0,2|distinct',
+            'snapshot.products.*.pause' => 'sometimes|boolean',
+            'snapshot.products.*.net' => 'sometimes|integer|min:0',
             'snapshot.products.*.name' => 'required|string|max:50',
             'snapshot.products.*.rate' => 'required|integer|min:0',
             'snapshot.products.*.duration' => 'required|integer|min:0',
@@ -80,6 +88,8 @@ class NaekIngestController extends Controller
                 'last_seen' => now(),
             ]
         );
+
+        $pending = $mirror->observe($deviceId, $validated['snapshot']);
 
         $ingested = 0;
         foreach ($validated['events'] as $event) {
@@ -119,6 +129,6 @@ class NaekIngestController extends Controller
             }
         }
 
-        return response()->json(['success' => true, 'ingested' => $ingested]);
+        return response()->json(['success' => true, 'ingested' => $ingested, 'pending' => $pending]);
     }
 }

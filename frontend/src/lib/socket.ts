@@ -44,6 +44,7 @@ export interface NaekSnapshot {
   credits: number;
   totalSales: number;
   products: NaekProduct[];
+  activity?: { seconds: number; product: string | null } | null;
 }
 
 export interface NaekEvent {

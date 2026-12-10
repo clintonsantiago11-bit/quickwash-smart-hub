@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { normalizeSupplies, resolveBayStatus, naekLastCycle } from './dashboard.ts';
+import { normalizeSupplies, resolveBayStatus, naekLastCycle, naekUsage } from './dashboard.ts';
 
 test('normalizeSupplies drops the Wax Tank and keeps only the real gauges', () => {
   const result = normalizeSupplies([
@@ -49,4 +49,16 @@ test('with no live machine the card stays unknown instead of guessing', () => {
 test('naekLastCycle names the cycle the machine ran and ignores other events', () => {
   assert.equal(naekLastCycle([{ type: 'sales_reset' }]), null);
   assert.equal(naekLastCycle([{ type: 'sale', product: 'Regular Wash' }]), 'Regular Wash');
+});
+
+test('fresh timer payments and cycles mark the bay in use without overriding a jam', () => {
+  const now = Date.parse('2026-12-10T12:00:00Z');
+  const payment = { credits: 10, last_seen_at: new Date(now).toISOString() };
+  assert.equal(naekUsage(payment, now)?.label, 'Payment received');
+  assert.equal(naekUsage(payment, now + 91000), null);
+  const cycle = { ...payment, credits: 0, activity_until: new Date(now + 15000).toISOString(), active_product: 'Soap' };
+  assert.equal(naekUsage(cycle, now)?.product, 'Soap');
+  assert.equal(naekUsage(cycle, now + 15001), null);
+  assert.equal(resolveBayStatus({ esp32Status: 'available', naekOnline: true, naekBusy: true }).status, 'active');
+  assert.equal(resolveBayStatus({ esp32Status: 'error', naekOnline: true, naekBusy: true }).status, 'error');
 });

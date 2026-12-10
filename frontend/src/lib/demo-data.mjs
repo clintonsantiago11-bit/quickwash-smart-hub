@@ -55,6 +55,16 @@ export function demoResponse(path) {
 
   if (pathname === '/alerts') return alerts;
 
+  if (pathname === '/naek/config') return {
+    device_id: 'naek_carwash_1', shop_name: 'Sample Wash Bay', lcd_sleep_min: 60,
+    credits: 0, total_sales: collected, sync_pending: false,
+    last_seen_at: recordedAt, activity_until: null, active_product: null,
+    products: ['Water wash', 'Soap wash', 'Dry cycle'].map((name, slot) => ({
+      slot, name, rate: [20, 30, 50][slot], duration_seconds: [60, 90, 45][slot],
+      pause_enabled: true, sync_pending: false, usage: 6, net: 6 * [20, 30, 50][slot], status: 'OFF',
+    })),
+  };
+
   if (pathname.startsWith('/devices/')) {
     const device = devices.find(item => pathname === '/devices/' + item.id);
     if (!device) return null;

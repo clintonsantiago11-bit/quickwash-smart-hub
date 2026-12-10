@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Device;
+use App\Models\NaekConfig;
 use App\Models\SystemSetting;
 use App\Models\Alert;
 use App\Models\VendingTransaction;
@@ -84,6 +85,7 @@ class DashboardController extends Controller
                 ['label' => 'Active Alerts', 'value' => (string) $activeAlerts],
             ],
             'attention' => $attention,
+            'naek_activity' => NaekConfig::find('naek_carwash_1')?->activity(),
             'supplies' => [
                 ['label' => 'Water Tank', 'level' => $latestLevels?->water_level, 'color' => '#00B4D8'],
                 ['label' => 'Soap Tank A', 'level' => $latestLevels?->soap_a_level, 'color' => '#F6AD55'],

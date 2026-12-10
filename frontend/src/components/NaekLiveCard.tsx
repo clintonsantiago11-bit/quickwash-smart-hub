@@ -2,34 +2,53 @@
 
 import { Activity, Coins, Radio, Store, Timer } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { socketService, type NaekSnapshot } from '@/lib/socket';
+import { type NaekSnapshot } from '@/lib/socket';
+import { api } from '@/lib/api';
+import { usePolling } from '@/lib/usePolling';
+import { naekUsage, type NaekActivity } from '@/lib/dashboard';
 
 /**
  * Live view of the NAEK 3-in-1 carwash timer.
- * Data arrives over Socket.IO (`naek_update` events) from the iot-bridge
- * NAEK edge agent. Falls back to a "waiting" state until the first
- * snapshot lands (device offline / bridge down).
+ * Reads the timer mirror used by the settings form and the main dashboard.
  */
 export default function NaekLiveCard() {
   const [snapshot, setSnapshot] = useState<NaekSnapshot | null>(null);
   const [lastUpdate, setLastUpdate] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
+  const [usage, setUsage] = useState<string | null>(null);
 
+  async function refresh() {
+    try {
+      const data = await api.getNaekConfig();
+      const now = Date.now();
+      const seen = Date.parse(data.last_seen_at ?? '');
+      setConnected(Number.isFinite(seen) && now - seen <= 90000);
+      setUsage(naekUsage(data as NaekActivity, now)?.label ?? null);
+      if (!data.last_seen_at) return;
+      setLastUpdate(new Date(seen).toLocaleTimeString('en-PH', { hour12: false }));
+      setSnapshot({
+        shopName: data.shop_name,
+        credits: data.credits,
+        totalSales: data.total_sales,
+        products: data.products.map((product: { name: string; rate: number; duration_seconds: number; status: 'ON' | 'OFF'; usage: number; net: number }) => ({
+          name: product.name,
+          rate: product.rate,
+          duration: product.duration_seconds,
+          status: product.status,
+          usage: product.usage,
+          net: product.net,
+        })),
+      });
+    } catch {
+      setConnected(false);
+      setUsage(null);
+    }
+  }
+
+  usePolling(refresh, { everyMs: 5000, jitterMs: 1000 });
   useEffect(() => {
-    socketService.connect();
-
-    const offConn = socketService.onConnectionChange(setConnected);
-    const offNaek = socketService.onNaekUpdate((payload) => {
-      if (payload?.snapshot?.products?.length) {
-        setSnapshot(payload.snapshot);
-        setLastUpdate(new Date(payload.timestamp).toLocaleTimeString('en-PH', { hour12: false }));
-      }
-    });
-
-    return () => {
-      offConn();
-      offNaek();
-    };
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void refresh();
   }, []);
 
   return (
@@ -49,7 +68,7 @@ export default function NaekLiveCard() {
         <span
           className={`badge shrink-0 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider ${connected ? 'badge-online' : 'badge-offline'}`}
         >
-          {connected ? 'Bridge Live' : 'Bridge Off'}
+          {connected ? usage ?? 'Timer online' : 'Timer offline'}
         </span>
       </div>
 
@@ -57,10 +76,10 @@ export default function NaekLiveCard() {
         <div className="rounded-xl border border-dashed p-6 text-center" style={{ borderColor: 'var(--border)' }}>
           <Radio className="mx-auto mb-2 opacity-40" size={22} />
           <p className="text-sm text-[var(--text-muted)]">
-            Waiting for NAEK data…
+            Waiting for the timer to send an update…
           </p>
           <p className="text-[11px] text-[var(--text-muted)] opacity-70 mt-1 font-mono">
-            Join the vendo hotspot and run the IoT bridge to go live.
+            Check that the shop computer is connected to the timer.
           </p>
         </div>
       ) : (
@@ -78,8 +97,8 @@ export default function NaekLiveCard() {
                 </tr>
               </thead>
               <tbody>
-                {snapshot.products.map((p) => (
-                  <tr key={p.name} style={{ borderTop: '1px solid var(--border)' }}>
+                {snapshot.products.map((p, slot) => (
+                  <tr key={slot} style={{ borderTop: '1px solid var(--border)' }}>
                     <td className="py-2.5 font-bold uppercase">{p.name}</td>
                     <td className="py-2.5 text-right font-mono">₱{p.rate}</td>
                     <td className="py-2.5 text-right font-mono">{p.duration}s</td>

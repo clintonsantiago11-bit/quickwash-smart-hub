@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 
-const { diffSnapshots, parseNaekPage } = require('./naek-agent.js');
+const { diffSnapshots, parseNaekPage, nextActivity, matchesDesired } = require('./naek-agent.js');
 
 /**
  * This decides whether a coin drop is booked as revenue. It had no tests, and
@@ -212,4 +212,20 @@ test('parseNaekPage rejects a page that is not the NAEK UI', () => {
 
 test('parseNaekPage rejects a page with no product rows', () => {
   assert.throws(() => parseNaekPage('<html><b>NAEK</b><b>Credits:</b> 1</html>'), /product rows/);
+});
+test('a new paid cycle gives a bounded activity window without extending it on idle polls', () => {
+  const start = 5000;
+  const active = nextActivity([{ type: 'sale', product: 'SOAP', durationSeconds: 30, count: 4 }], null, start);
+  assert.deepEqual(active, { product: 'SOAP', until: 35000 });
+  assert.deepEqual(nextActivity([], active, start + 10000), active);
+  assert.equal(nextActivity([], active, 35000), null);
+});
+
+test('timer settings are confirmed by slot and values, not by the HTTP save result', () => {
+  const desired = { config: { shop_name: 'Shop', lcd_sleep_min: 45 },
+    products: [{ slot: 0, name: 'SOAP', rate: 15, duration_seconds: 30, pause_enabled: true }] };
+  const snapshot = { shopName: 'Shop', lcdSleep: 45,
+    products: [{ slot: 0, name: 'SOAP', rate: 15, duration: 30, pause: true }] };
+  assert.equal(matchesDesired(snapshot, desired), true);
+  assert.equal(matchesDesired({ ...snapshot, products: [{ ...snapshot.products[0], rate: 14 }] }, desired), false);
 });

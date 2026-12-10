@@ -77,6 +77,8 @@ export default function NaekConfigCard({ canEdit }: { canEdit: boolean }) {
       setSyncPending(data.sync_pending || data.products.some((p) => p.sync_pending));
       const seen = data.last_seen_at ? Date.parse(data.last_seen_at) : 0;
       setConnected(Date.now() - seen <= 90_000);
+      setLastSync(seen ? new Date(seen).toLocaleTimeString('en-PH', { hour12: false }) : null);
+      setObservedProducts(data.products.map(product => ({ ...product, duration: product.duration_seconds, pause: product.pause_enabled })));
     } catch {
       setLoadFailed(true);
     }
@@ -92,7 +94,6 @@ export default function NaekConfigCard({ canEdit }: { canEdit: boolean }) {
     socketService.connect();
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch of external socket state, established repo convention
     refresh();
-    const off = socketService.onConnectionChange(online => { if (!online) setConnected(false); });
     const offCfg = socketService.onNaekConfig((payload: NaekConfigPayload) => {
       setObservedProducts(payload.products ?? []);
       setConnected(true);
@@ -100,7 +101,6 @@ export default function NaekConfigCard({ canEdit }: { canEdit: boolean }) {
     });
     return () => {
       // The polling timer is owned by usePolling, which cleans itself up.
-      off();
       offCfg();
     };
   }, []);
