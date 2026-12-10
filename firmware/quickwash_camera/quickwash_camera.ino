@@ -451,7 +451,10 @@ void provisionFactory() {
 
 void networkTask(void *) {
   networkSettings.begin("quickwash", false);
-  if (networkSettings.getBytesLength("wifi") == sizeof(savedNetwork)) networkSettings.getBytes("wifi", &savedNetwork, sizeof(savedNetwork));
+  const char *wifiKey = networkSettings.getBytesLength("wifi") == sizeof(savedNetwork) ? "wifi" : "network";
+  if (networkSettings.getBytesLength(wifiKey) == sizeof(savedNetwork)) {
+    networkSettings.getBytes(wifiKey, &savedNetwork, sizeof(savedNetwork));
+  }
   cloudUrl = networkSettings.getString("url");
   deviceKey = networkSettings.getString("key");
   setupPassword = networkSettings.getString("setup");
