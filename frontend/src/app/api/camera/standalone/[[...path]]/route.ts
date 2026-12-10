@@ -8,7 +8,7 @@ async function handle(request: Request, context: Context) {
   const session = verify(readCookie(request, 'qhs_session'));
   if (!session) return Response.json({ error: 'Sign in again to use the camera.' }, { status: 401 });
   if (session.role !== 'admin') return Response.json({ error: 'Only admins can use this camera.' }, { status: 403 });
-  const url = process.env.CAMERA_CLOUD_URL?.replace(/\/+$/, '');
+  const url = process.env.CAMERA_CLOUD_URL?.trim().replace(/\/+$/, '');
   const key = process.env.CAMERA_CLOUD_ADMIN_KEY;
   const headers = { 'Cache-Control': 'private, no-store' };
   if (!url || !key) return Response.json({ error: 'Camera setup is incomplete.' }, { status: 503, headers });
@@ -18,7 +18,7 @@ async function handle(request: Request, context: Context) {
   if (method === 'GET' && action === 'live') {
     const prefix = 'qhs.' + Math.min(Date.now() + 4 * 60_000, session.exp * 1000);
     const token = prefix + '.' + createHmac('sha256', key).update(prefix).digest('hex');
-    return Response.json({ url: url.replace(/^https:/, 'wss:') + '/live', token }, { headers });
+    return Response.json({ url: url.replace(/^http/, 'ws') + '/live', token }, { headers });
   }
   let body: string | undefined;
   if (method === 'PUT' && action === 'settings') {

@@ -81,3 +81,19 @@ test('polling pauses on a hidden tab across every polling page', () => {
     assert.doesNotMatch(source, /setInterval\(/, `${page} should not keep its own raw interval`);
   }
 });
+
+test('the configured camera WebSocket is allowed without opening other hosts', async () => {
+  const original = process.env.CAMERA_CLOUD_URL;
+  process.env.CAMERA_CLOUD_URL = ' https://camera.example.test/ ';
+  try {
+    const { default: settings } = await import('../../next.config.ts?standalone-camera');
+    const [rule] = await settings.headers();
+    const policy = rule.headers.find(({ key }) => key === 'Content-Security-Policy').value;
+    const connections = policy.split('; ').find(directive => directive.startsWith('connect-src ')).split(' ');
+    assert.ok(connections.includes('wss://camera.example.test'));
+    assert.ok(!connections.includes('wss:'));
+  } finally {
+    if (original === undefined) delete process.env.CAMERA_CLOUD_URL;
+    else process.env.CAMERA_CLOUD_URL = original;
+  }
+});

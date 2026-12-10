@@ -61,6 +61,11 @@ function withSocketForm(origins: string[]): string[] {
 }
 
 const connectSources = withSocketForm([...LOCAL_SOURCES, ...configured]);
+const cameraOrigin = toOrigin(process.env.CAMERA_CLOUD_URL);
+if (cameraOrigin) {
+  const cameraSocket = cameraOrigin.replace(/^http/, "ws");
+  if (!connectSources.includes(cameraSocket)) connectSources.push(cameraSocket);
+}
 
 // The camera is proxied through this origin's /api/camera routes, so the raw
 // LAN address never needs to be an allowed image source.
