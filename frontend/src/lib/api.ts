@@ -1,3 +1,5 @@
+import { blocksDemoWrite, demoResponse, inDemoMode } from './demo-data.mjs';
+
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api';
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 const LOGIN_REQUEST_TIMEOUT_MS = 75_000; // Render free instances can take 50s+ to wake.
@@ -199,6 +201,16 @@ class ApiClient {
       explicitToken?: string | null;
     } = {}
   ) {
+    if (inDemoMode()) {
+      const method = options.method ?? 'GET';
+      if (blocksDemoWrite(path, method)) throw new Error('Switch to live data to make equipment or alert changes.');
+      if (method === 'GET') {
+        const sample = demoResponse(path);
+        if (sample === null) throw new Error('This device is not part of the demo.');
+        if (sample !== undefined) return sample;
+      }
+    }
+
     // A FormData body must go out untouched, and Content-Type has to be left
     // alone so the browser can add the multipart boundary. Setting it by hand
     // produces a request the server cannot parse.

@@ -1,12 +1,23 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { inDemoMode } from '@/lib/demo-data.mjs';
 import { Maximize2, Settings, X } from 'lucide-react';
 import Header from '@/components/Header';
 import MjpegPlayer from '@/components/MjpegPlayer';
 import StandaloneCamera from '@/components/StandaloneCamera';
 
+const subscribeToDemo = () => () => {};
+const demoOnServer = () => false;
+
 export default function CamerasPage() {
+  const demo = useSyncExternalStore(subscribeToDemo, inDemoMode, demoOnServer);
+  if (demo) return <>
+    <Header title="Cameras" />
+    <main className="mx-auto w-full max-w-5xl p-4 sm:p-6">
+      <p className="card p-5">Camera video is only available with live data.</p>
+    </main>
+  </>;
   if (process.env.NEXT_PUBLIC_STANDALONE_CAMERA === 'true') {
     return <>
       <Header title="Cameras" subtitle="Watch the vending area" />

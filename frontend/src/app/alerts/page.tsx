@@ -5,6 +5,7 @@ import Header from '@/components/Header';
 import { AlertTriangle, CheckCircle, Info } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { api } from '@/lib/api';
+import { inDemoMode } from '@/lib/demo-data.mjs';
 import { alertTitle } from '@/lib/alertTitle';
 import { usePolling } from '@/lib/usePolling';
 
@@ -45,7 +46,7 @@ export default function AlertsPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void fetchAlerts();
     void api.getProfile().then(user => {
-      setCanResolve(user.role === 'admin' || user.role === 'manager');
+      setCanResolve(!inDemoMode() && (user.role === 'admin' || user.role === 'manager'));
     }).catch(() => setCanResolve(false));
   }, []);
 
@@ -56,6 +57,7 @@ export default function AlertsPage() {
     setPending(id);
     setActionError('');
     try {
+      if (inDemoMode()) return;
       if (action === 'acknowledge') await api.acknowledgeAlert(id);
       else await api.resolveAlert(id);
       await fetchAlerts();
@@ -138,7 +140,7 @@ export default function AlertsPage() {
                       {alert.acknowledged_at ? (
                         <span className="text-sm">Acknowledged{alert.acknowledged_by ? ` by ${alert.acknowledged_by}` : ''}</span>
                       ) : (
-                        <button type="button" disabled={pending !== null || loadState !== 'ready'} onClick={() => updateAlert(alert.id, 'acknowledge')} className="btn btn-ghost min-h-11 px-4">
+                        <button type="button" disabled={pending !== null || loadState !== 'ready' || inDemoMode()} onClick={() => updateAlert(alert.id, 'acknowledge')} className="btn btn-ghost min-h-11 px-4">
                           Acknowledge
                         </button>
                       )}

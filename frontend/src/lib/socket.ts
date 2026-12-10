@@ -1,4 +1,5 @@
 import { io, Socket } from 'socket.io-client';
+import { inDemoMode } from './demo-data.mjs';
 
 /**
  * The live bridge is optional. In a cloud deployment it is usually not
@@ -81,7 +82,7 @@ class SocketService {
   async connect() {
     // No bridge configured: nothing to connect to, and no reconnection
     // attempts to burn cycles on.
-    if (!WS_URL) return;
+    if (!WS_URL || inDemoMode()) return;
 
     if (this.socket) {
       if (!this.socket.connected) this.socket.connect();

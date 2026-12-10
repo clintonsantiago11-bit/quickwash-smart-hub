@@ -15,6 +15,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { refreshState } from '@/lib/refresh-state';
 import { api } from '@/lib/api';
+import { inDemoMode } from '@/lib/demo-data.mjs';
 import { socketService } from '@/lib/socket';
 import {
   naekLastCycle,
@@ -137,7 +138,7 @@ export default function DashboardPage() {
     fetchDashboard();
     fetchDevices();
     void api.getProfile().then(user => {
-      setCanCommand(user.role === 'admin' || user.role === 'manager');
+      setCanCommand(!inDemoMode() && (user.role === 'admin' || user.role === 'manager'));
     }).catch(() => setCanCommand(false));
 
     // Poll only while the tab is actually being looked at, and jitter the

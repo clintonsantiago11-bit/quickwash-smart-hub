@@ -5,6 +5,7 @@ import Header from '@/components/Header';
 import { Cpu, Wifi, Activity, RefreshCw } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { api } from '@/lib/api';
+import { inDemoMode } from '@/lib/demo-data.mjs';
 import { usePolling } from '@/lib/usePolling';
 
 interface DeviceItem {
@@ -58,7 +59,7 @@ export default function DevicesPage() {
   useEffect(() => {
     api
       .getProfile()
-      .then((user) => setCanCommand(user.role === 'admin' || user.role === 'manager'))
+      .then((user) => setCanCommand(!inDemoMode() && (user.role === 'admin' || user.role === 'manager')))
       .catch(() => setCanCommand(false));
   }, []);
 

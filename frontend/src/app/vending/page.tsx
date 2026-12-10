@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Header from '@/components/Header';
 import { api } from '@/lib/api';
+import { inDemoMode } from '@/lib/demo-data.mjs';
 import { exportRows } from '@/lib/export';
 import { usePolling } from '@/lib/usePolling';
 
@@ -64,7 +65,7 @@ export default function TransactionsPage() {
     try {
       await exportRows(page.data.map(row => ({
         Transaction: row.id, Time: row.time, Method: row.method, 'Amount (PHP)': row.amount,
-      })), `quickwash-transactions-page-${page.current_page}`, 'csv');
+      })), `${inDemoMode() ? "demo-" : ""}quickwash-transactions-page-${page.current_page}`, 'csv');
     } catch {
       setExportFailed(true);
     }

@@ -5,6 +5,7 @@ import { TrendingUp, Filter, Download } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar } from 'recharts';
 import { useState, useEffect } from 'react';
 import { api } from '@/lib/api';
+import { inDemoMode } from '@/lib/demo-data.mjs';
 
 interface RevenuePoint {
   day: string;
@@ -69,7 +70,7 @@ export default function AnalyticsPage() {
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.setAttribute('download', 'quickwash_analytics_export.csv');
+    link.setAttribute('download', (inDemoMode() ? 'demo-' : '') + 'quickwash_analytics_export.csv');
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
