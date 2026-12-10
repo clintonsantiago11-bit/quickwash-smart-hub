@@ -34,6 +34,8 @@ Preferences networkSettings;
 WifiCredentials savedNetwork{};
 WifiCredentials newNetwork{};
 WebServer setupServer(80);
+WiFiClientSecure cloudClient;
+HTTPClient cloudRequest;
 String cloudUrl, deviceKey, certificate, setupPassword, setupToken;
 SemaphoreHandle_t latestFrameLock;
 SemaphoreHandle_t recordingLock;
@@ -328,13 +330,17 @@ void servicePortal() {
   beginSavedNetwork();
 }
 
-bool startRequest(WiFiClientSecure &client, HTTPClient &http, const String &path, const char *type) {
+bool startRequest(const String &path, const char *type) {
   if (!connected() || joining || !cloudUrl.startsWith("https://") || !deviceKey.length() || !certificate.length()) return false;
   if (time(nullptr) < 1700000000) return false;
-  client.setCACert(certificate.c_str());
+  cloudRequest.end();
+  cloudClient.setCACert(certificate.c_str());
+  cloudClient.setHandshakeTimeout(5);
+  HTTPClient &http = cloudRequest;
+  http.setReuse(true);
   http.setConnectTimeout(3000);
   http.setTimeout(4500);
-  if (!http.begin(client, cloudUrl + path)) return false;
+  if (!http.begin(cloudClient, cloudUrl + path)) return false;
   http.addHeader("Authorization", "Bearer " + deviceKey);
   http.addHeader("Content-Type", type);
   return true;
@@ -347,9 +353,8 @@ int postStatus(bool &live) {
   char body[90];
   snprintf(body, sizeof(body), "{\"card\":%s,\"recording\":%s,\"pending\":%s}",
            cardReady ? "true" : "false", isRecording ? "true" : "false", pending ? "true" : "false");
-  WiFiClientSecure client;
-  HTTPClient http;
-  if (!startRequest(client, http, "/device/status", "application/json")) return 0;
+  HTTPClient &http = cloudRequest;
+  if (!startRequest("/device/status", "application/json")) return 0;
   const int result = http.POST(body);
   if (result == 200) {
     const String reply = http.getString();
@@ -368,11 +373,13 @@ bool sendLiveFrame(uint32_t &lastSent, bool &live) {
   if (length) memcpy(sendingFrame, latestFrame, length);
   xSemaphoreGive(latestFrameLock);
   if (!length) return true;
-  WiFiClientSecure client;
-  HTTPClient http;
-  if (!startRequest(client, http, "/device/frame", "image/jpeg")) return false;
+  HTTPClient &http = cloudRequest;
+  if (!startRequest("/device/frame", "image/jpeg")) return false;
   const int result = http.POST(sendingFrame, length);
-  if (result != 200) return false;
+  if (result != 200) {
+    cloudClient.stop();
+    return false;
+  }
   live = http.getString().indexOf("\"live\":true") >= 0;
   lastSent = version;
   return true;
@@ -395,13 +402,12 @@ void sendRecordingPart() {
   if (uploadPart < clip.parts) file = SD_MMC.open(partPath(clip.id, uploadPart));
   xSemaphoreGive(recordingLock);
 
-  WiFiClientSecure client;
-  HTTPClient http;
+  HTTPClient &http = cloudRequest;
   const bool publishing = uploadPart >= clip.parts;
   int result = 0;
-  if (!publishing && file && startRequest(client, http, "/device/recording/" + String(clip.id) + "/part/" + String(uploadPart), "application/octet-stream")) {
+  if (!publishing && file && startRequest("/device/recording/" + String(clip.id) + "/part/" + String(uploadPart), "application/octet-stream")) {
     result = http.sendRequest("PUT", &file, file.size());
-  } else if (publishing && startRequest(client, http, "/device/recording/complete", "application/json")) {
+  } else if (publishing && startRequest("/device/recording/complete", "application/json")) {
     char body[150];
     snprintf(body, sizeof(body), "{\"id\":\"%lu\",\"parts\":%u,\"seconds\":%lu,\"startedAt\":%llu}",
              (unsigned long)clip.id, clip.parts, (unsigned long)clip.seconds, (unsigned long long)clip.startedAt);
@@ -495,8 +501,8 @@ void networkTask(void *) {
       nextStatus = millis() + StatusInterval;
     }
     if (live && int32_t(now - nextLive) >= 0) {
-      if (!sendLiveFrame(lastSent, live)) live = false;
-      nextLive = now + FrameInterval;
+      const bool sent = sendLiveFrame(lastSent, live);
+      nextLive = sent ? now + FrameInterval : millis() + 1500;
     }
     if (!live && cardReady && connected() && int32_t(now - nextUpload) >= 0) {
       sendRecordingPart();
