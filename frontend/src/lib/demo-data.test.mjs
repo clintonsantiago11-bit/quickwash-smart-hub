@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { blocksDemoWrite, demoResponse, inDemoMode } from './demo-data.mjs';
 import { sampleTankLevel } from './sample-tanks.mjs';
-import { getReadySamplePayments, queueSamplePayment } from './sample-payments.mjs';
+import { CREDIT_ONLY, getReadySamplePayments, queueSamplePayment } from './sample-payments.mjs';
 
 test('sample totals agree with the demo transactions and dashboard', () => {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', dateStyle: 'short' }).format(new Date());
@@ -11,7 +11,7 @@ test('sample totals agree with the demo transactions and dashboard', () => {
   assert.equal(totals.today_collected, data.reduce((amount, item) => amount + item.amount, 0));
   assert.equal(totals.today_transactions, data.length);
   assert.equal(demoResponse('/dashboard/stats').attention.length, demoResponse('/alerts').length);
-  assert.ok(data.every(item => /^TXN-\d{6}$/.test(item.id)));
+  assert.ok(data.every(item => /^TXN-\d{6}$/.test(item.id) && item.amount === 5 && ['Wash', 'Soap', 'Dry'].includes(item.cycle)));
   assert.equal(demoResponse('/vending/transactions?from=2099-01-01').data.length, 0);
 });
 
@@ -28,6 +28,7 @@ test('December 10 filters return the planned cycle groups at Manila times', () =
   const result = demoResponse('/vending/transactions?from=2026-12-10&to=2026-12-10');
   assert.equal(result.total, 12);
   assert.equal(result.sample, true);
+  assert.ok(result.data.every(row => row.amount === 5));
   assert.equal(new Set(result.data.map(item => item.id)).size, 12);
   assert.ok(result.data.every(item => item.time.startsWith('2026-12-10 ') && /^TXN-\d{6}$/.test(item.id)));
   assert.deepEqual(result.data.filter(item => item.time.endsWith('19:13:00')).map(item => item.cycle),
@@ -75,19 +76,41 @@ test('queued sample payments become available after five seconds and respect the
   t.after(() => { delete globalThis.window; });
 
   const before = demoResponse('/vending/stats');
+  const bayBefore = demoResponse('/naek/config');
+  const coin = queueSamplePayment(CREDIT_ONLY);
+  t.mock.timers.tick(4999);
+  assert.deepEqual(getReadySamplePayments(Date.now()), { transactions: [], credits: 0 });
+  assert.deepEqual(demoResponse('/vending/stats'), before);
+
+  t.mock.timers.tick(1);
+  const deposits = demoResponse('/vending/transactions?cycle=Credits+only');
+  assert.equal(deposits.total, 1);
+  assert.equal(deposits.data[0].id, coin.id);
+  assert.equal(deposits.data[0].amount, 5);
+  assert.equal(deposits.data[0].newlyAdded, true);
+  assert.equal(demoResponse('/naek/config').total_sales, bayBefore.total_sales);
+  assert.equal(demoResponse('/naek/config').credits, 5);
+  assert.deepEqual(demoResponse('/vending/stats'), {
+    today_collected: before.today_collected + 5,
+    today_transactions: before.today_transactions + 1,
+    available_credit: 5,
+  });
+
   const wash = queueSamplePayment('Wash');
   const soap = queueSamplePayment('Soap');
-  t.mock.timers.tick(4999);
-  assert.deepEqual(getReadySamplePayments(Date.now()), []);
-  assert.deepEqual(demoResponse('/vending/stats'), before);
-  t.mock.timers.tick(1);
-  assert.deepEqual(getReadySamplePayments(Date.now()).map(payment => payment.id), [soap.id, wash.id]);
-  const result = demoResponse('/vending/transactions?from=2026-12-14&to=2026-12-14&cycle=Soap');
-  assert.equal(result.data[0].id, soap.id);
-  assert.equal(result.data[0].newlyAdded, true);
-  assert.ok(result.data.every(row => row.cycle === 'Soap'));
+  const dry = queueSamplePayment('Dry');
+  t.mock.timers.tick(5000);
+  const settled = getReadySamplePayments(Date.now());
+  assert.deepEqual(settled.transactions.map(payment => payment.id), [dry.id, soap.id, wash.id, coin.id]);
+  assert.equal(settled.credits, 0);
+
+  const result = demoResponse('/vending/transactions?from=2026-12-14&to=2026-12-14&cycle=Wash');
+  assert.equal(result.data[0].id, wash.id);
+  assert.equal(result.data[0].method, 'Credit');
+  assert.ok(result.data.every(row => row.cycle === 'Wash' && row.amount === 5));
   assert.deepEqual(demoResponse('/vending/stats'), {
-    today_collected: before.today_collected + 50,
-    today_transactions: before.today_transactions + 2,
+    today_collected: before.today_collected + 15,
+    today_transactions: before.today_transactions + 4,
+    available_credit: 0,
   });
 });

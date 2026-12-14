@@ -2,7 +2,7 @@
 
 import Header from '@/components/Header';
 import Link from 'next/link';
-import { queueSamplePayment, SAMPLE_PAYMENT_DELAY_MS } from '@/lib/sample-payments.mjs';
+import { CREDIT_ONLY, queueSamplePayment, SAMPLE_PAYMENT_DELAY_MS, SAMPLE_PRICE, SAMPLE_TRANSACTION_TYPES } from '@/lib/sample-payments.mjs';
 import { SupplyGauge } from '@/components/SupplyGauge';
 import { normalizeSupplies } from '@/lib/dashboard';
 import { getSampleTanks, initialSampleTanks, startSampleTankRun, subscribeToSampleTanks } from '@/lib/sample-tanks.mjs';
@@ -590,8 +590,9 @@ function TransactionControls() {
   function addTransaction(cycle: Parameters<typeof queueSamplePayment>[0]) {
     queueSamplePayment(cycle);
     clearTimeout(feedbackTimer.current);
-    setMessage(`${cycle} payment will appear in 5 seconds.`);
-    feedbackTimer.current = setTimeout(() => setMessage(`${cycle} payment added.`), SAMPLE_PAYMENT_DELAY_MS);
+    const entry = cycle === CREDIT_ONLY ? 'Coin credit' : cycle + ' payment';
+    setMessage(`${entry} will appear in 5 seconds.`);
+    feedbackTimer.current = setTimeout(() => setMessage(`${entry} added.`), SAMPLE_PAYMENT_DELAY_MS);
   }
 
   return (
@@ -600,10 +601,10 @@ function TransactionControls() {
         <h2 id="transaction-controls" className="font-display font-bold">Add a Transaction</h2>
         <Link href="/vending" className="btn btn-ghost min-h-10 px-3 text-xs">View transactions</Link>
       </div>
-      <div className="grid grid-cols-3 gap-2 sm:gap-3">
-        {(['Wash', 'Soap', 'Dry'] as const).map(cycle => (
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+        {SAMPLE_TRANSACTION_TYPES.map(cycle => (
           <button key={cycle} type="button" className="btn btn-ghost min-h-11 px-2 text-sm" onClick={() => addTransaction(cycle)}>
-            {cycle}
+            {cycle === CREDIT_ONLY ? 'Coin Only' : cycle} · ₱{SAMPLE_PRICE}
           </button>
         ))}
       </div>

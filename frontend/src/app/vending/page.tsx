@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Header from '@/components/Header';
 import { api } from '@/lib/api';
 import { inDemoMode } from '@/lib/demo-data.mjs';
-import { subscribeToSamplePayments } from '@/lib/sample-payments.mjs';
+import { SAMPLE_TRANSACTION_TYPES, subscribeToSamplePayments } from '@/lib/sample-payments.mjs';
 import { exportRows } from '@/lib/export';
 import { usePolling } from '@/lib/usePolling';
 
@@ -20,7 +20,7 @@ export default function TransactionsPage() {
   const refreshPage = useRef<(() => void) | null>(null);
   const [filters, setFilters] = useState(emptyFilters);
   const [query, setQuery] = useState({ ...emptyFilters, page: 1 });
-  const [today, setToday] = useState<{ today_collected: number; today_transactions: number } | null>(null);
+  const [today, setToday] = useState<{ today_collected: number; today_transactions: number; available_credit?: number } | null>(null);
   const [result, setResult] = useState<{ query: typeof query; page: Result } | null>(null);
   const [failedQuery, setFailedQuery] = useState<typeof query | null>(null);
   const [exportFailed, setExportFailed] = useState(false);
@@ -83,9 +83,10 @@ export default function TransactionsPage() {
   return <>
     <Header title="Transactions" subtitle="Review payments recorded by the coin acceptor" />
     <main className="mx-auto w-full max-w-[1600px] space-y-4 p-4 md:p-6">
-      <dl className="card grid grid-cols-2 gap-4 p-4">
+      <dl className={`card grid grid-cols-2 gap-4 p-4 ${sampleMode ? 'sm:grid-cols-3' : ''}`}>
         <div><dt className="text-sm text-[var(--text-muted)]">Collected today</dt><dd className="text-xl font-semibold">{today ? currency.format(today.today_collected) : 'Unavailable'}</dd></div>
-        <div><dt className="text-sm text-[var(--text-muted)]">Payments today</dt><dd className="text-xl font-semibold">{today?.today_transactions ?? 'Unavailable'}</dd></div>
+        <div><dt className="text-sm text-[var(--text-muted)]">Transactions today</dt><dd className="text-xl font-semibold">{today?.today_transactions ?? 'Unavailable'}</dd></div>
+        {sampleMode && <div><dt className="text-sm text-[var(--text-muted)]">Available credit</dt><dd className="text-xl font-semibold">{typeof today?.available_credit === 'number' ? currency.format(today.available_credit) : 'Unavailable'}</dd></div>}
       </dl>
       <form className="card flex flex-wrap items-end gap-4 p-4" onSubmit={event => {
         event.preventDefault();
@@ -98,17 +99,15 @@ export default function TransactionsPage() {
           <input type="date" value={filters.to} min={filters.from || undefined} onChange={event => setFilters({ ...filters, to: event.target.value })} className="min-h-11 rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-3" />
         </label>
         {sampleMode && <div className="grid gap-1 text-sm">
-          <label htmlFor="transaction-cycle">Cycle</label>
+          <label htmlFor="transaction-cycle">Cycle or credit</label>
           <select
             id="transaction-cycle"
             value={filters.cycle}
             onChange={event => setFilters({ ...filters, cycle: event.target.value })}
             className="min-h-11 rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-3"
           >
-            <option value="">All cycles</option>
-            <option value="Wash">Wash</option>
-            <option value="Soap">Soap</option>
-            <option value="Dry">Dry</option>
+            <option value="">All types</option>
+            {SAMPLE_TRANSACTION_TYPES.map(type => <option key={type} value={type}>{type}</option>)}
           </select>
         </div>}
         <button type="submit" className="btn btn-primary min-h-11 px-4">Apply filters</button>
