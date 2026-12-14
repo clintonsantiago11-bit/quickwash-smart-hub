@@ -28,10 +28,10 @@ test('December 10 filters return the planned cycle groups at Manila times', () =
   assert.equal(result.sample, true);
   assert.equal(new Set(result.data.map(item => item.id)).size, 12);
   assert.ok(result.data.every(item => item.time.startsWith('2026-12-10 ') && /^TXN-\d{6}$/.test(item.id)));
-  assert.deepEqual(result.data.filter(item => item.time.endsWith('07:13:00')).map(item => item.cycle),
+  assert.deepEqual(result.data.filter(item => item.time.endsWith('19:13:00')).map(item => item.cycle),
     ['Wash', 'Soap', 'Wash', 'Wash', 'Dry']);
-  const early = result.data.filter(item => / 06:/.test(item.time)).toSorted((a, b) => a.time.localeCompare(b.time));
+  const early = result.data.filter(item => / 18:/.test(item.time)).toSorted((a, b) => a.time.localeCompare(b.time));
   assert.deepEqual(early.map(item => item.cycle), ['Wash', 'Soap', 'Wash', 'Dry', 'Wash', 'Wash', 'Wash']);
-  assert.equal(early[0].time, '2026-12-10 06:00:00');
-  assert.equal(early.at(-1).time, '2026-12-10 06:20:00');
+  assert.equal(early[0].time, '2026-12-10 18:00:00');
+  assert.equal(early.at(-1).time, '2026-12-10 18:20:00');
 });

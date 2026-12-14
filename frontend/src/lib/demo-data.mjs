@@ -34,10 +34,10 @@ const amounts = [50, 30, 20, 50, 30, 50, 20, 30, 50, 20, 50, 30, 50, 50, 20, 30,
 const recordingDay = '2026-12-10';
 /** @type {[string, string, number][]} */
 const sampleSchedule = [
-  ['06:00:00', 'Wash', 20], ['06:03:00', 'Soap', 30], ['06:06:00', 'Wash', 20],
-  ['06:09:00', 'Dry', 50], ['06:12:00', 'Wash', 20], ['06:16:00', 'Wash', 20], ['06:20:00', 'Wash', 20],
-  ['07:13:00', 'Wash', 20], ['07:13:00', 'Soap', 30], ['07:13:00', 'Wash', 20],
-  ['07:13:00', 'Wash', 20], ['07:13:00', 'Dry', 50],
+  ['18:00:00', 'Wash', 20], ['18:03:00', 'Soap', 30], ['18:06:00', 'Wash', 20],
+  ['18:09:00', 'Dry', 50], ['18:12:00', 'Wash', 20], ['18:16:00', 'Wash', 20], ['18:20:00', 'Wash', 20],
+  ['19:13:00', 'Wash', 20], ['19:13:00', 'Soap', 30], ['19:13:00', 'Wash', 20],
+  ['19:13:00', 'Wash', 20], ['19:13:00', 'Dry', 50],
 ];
 const scheduledPayments = sampleSchedule.map(([time, cycle, amount], index) => ({
   id: 'TXN-' + (901001 + index), day: recordingDay, time: recordingDay + ' ' + time,
