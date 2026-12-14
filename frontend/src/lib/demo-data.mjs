@@ -1,3 +1,5 @@
+import { getSampleTanks } from './sample-tanks.mjs';
+
 const storageKey = 'quickwash.demo';
 
 export function inDemoMode() {
@@ -45,7 +47,6 @@ const scheduledPayments = sampleSchedule.map(([time, cycle, amount], index) => (
 })).sort((left, right) => right.time.localeCompare(left.time));
 
 const collected = amounts.reduce((total, amount) => total + amount, 0);
-const supplyLevels = [76, 18, 63];
 const currency = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' });
 
 /** @param {Date} date */
@@ -82,10 +83,11 @@ export function demoResponse(path) {
     const device = devices.find(item => pathname === '/devices/' + item.id);
     if (!device) return null;
     const isBay = device.id === 'esp32_bay_1';
+    const [water, soapA, soapB] = getSampleTanks();
     return {
       name: device.name, online: device.status === 'online', last_seen: device.status === 'online' ? recordedAt : null,
       stale_seconds: 90,
-      levels: isBay ? { recorded_at: recordedAt, water: supplyLevels[0], soap_a: supplyLevels[1], soap_b: supplyLevels[2] } : null,
+      levels: isBay ? { recorded_at: recordedAt, water: water.level, soap_a: soapA.level, soap_b: soapB.level } : null,
       flow: isBay ? { recorded_at: recordedAt, litres_per_minute: 6.2, temperature: 29 } : null,
       thresholds: { water: 20, soap: 20 },
       alerts: alerts.filter(alert => alert.device === device.name).map(alert => ({ ...alert, resolved: false })),
@@ -101,7 +103,7 @@ export function demoResponse(path) {
         { label: 'Active Alerts', value: String(alerts.length) },
       ],
       attention: alerts,
-      supplies: ['Water Tank', 'Soap Tank A', 'Soap Tank B'].map((label, index) => ({ label, level: supplyLevels[index] })),
+      supplies: getSampleTanks(),
       flow_rate: 6.2, temperature: 29, levels_recorded_at: recordedAt, flow_recorded_at: recordedAt,
     };
   }

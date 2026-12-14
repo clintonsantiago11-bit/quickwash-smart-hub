@@ -1,6 +1,9 @@
 "use client";
 
 import Header from '@/components/Header';
+import { SupplyGauge } from '@/components/SupplyGauge';
+import { normalizeSupplies } from '@/lib/dashboard';
+import { getSampleTanks, initialSampleTanks, startSampleTankRun, subscribeToSampleTanks } from '@/lib/sample-tanks.mjs';
 import { inDemoMode, toggleDemoMode } from '@/lib/demo-data.mjs';
 import { Settings as SettingsIcon, Save, CheckCircle, AlertTriangle, Info, User } from 'lucide-react';
 import { useState, useEffect, useRef, useCallback, useSyncExternalStore } from 'react';
@@ -237,7 +240,7 @@ export default function SettingsPage() {
       <>
         <Header title="System Settings" subtitle="Configure platform parameters" />
         <main className="flex-1 p-4 md:p-6 w-full max-w-4xl mx-auto">
-          <SampleDataButton />
+          <DisplayOptions />
           <ErrorState
             message={loadError}
             onRetry={() => {
@@ -254,7 +257,7 @@ export default function SettingsPage() {
     <>
       <Header title="System Settings" subtitle="Configure platform parameters" />
       <main className="flex-1 p-3 sm:p-4 md:p-6 w-full max-w-4xl mx-auto overflow-x-hidden">
-        <SampleDataButton />
+        <DisplayOptions />
         <div className="card p-4 sm:p-8 space-y-8 sm:space-y-12">
 
           {loading ? (
@@ -523,14 +526,56 @@ export default function SettingsPage() {
 const subscribeToSampleMode = () => () => {};
 const sampleModeOnServer = () => false;
 
-function SampleDataButton() {
+function DisplayOptions() {
   const enabled = useSyncExternalStore(subscribeToSampleMode, inDemoMode, sampleModeOnServer);
-  return <details className="mb-3 text-right text-xs">
-    <summary className="inline-block cursor-pointer select-none py-2 text-[var(--text-muted)]">Display options</summary>
-    <div>
-      <button type="button" className="btn btn-ghost min-h-10 px-3 text-xs" onClick={() => toggleDemoMode()}>
-        {enabled ? 'Use live data' : 'Use sample data'}
-      </button>
-    </div>
-  </details>;
+  return (
+    <>
+      <details className="mb-3 text-right text-xs">
+        <summary className="inline-block cursor-pointer select-none py-2 text-[var(--text-muted)]">Display options</summary>
+        <div>
+          <button type="button" className="btn btn-ghost min-h-10 px-3 text-xs" onClick={() => toggleDemoMode()}>
+            {enabled ? 'Use live data' : 'Use sample data'}
+          </button>
+        </div>
+      </details>
+      {enabled && <TankControls />}
+    </>
+  );
+}
+
+function TankControls() {
+  const tanks = useSyncExternalStore(subscribeToSampleTanks, getSampleTanks, () => initialSampleTanks);
+
+  return (
+    <section aria-labelledby="tank-controls" className="card mb-4 p-4 sm:mb-6 sm:p-6">
+      <h2 id="tank-controls" className="mb-4 font-display font-bold">Tank Controls</h2>
+      <div className="grid gap-3 sm:grid-cols-3">
+        {normalizeSupplies(tanks).map(supply => (
+          <div key={supply.label} className="space-y-3 rounded-xl border border-[var(--border)] p-3">
+            <SupplyGauge supply={supply} sample />
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                className="btn btn-ghost min-h-11 px-2 text-xs disabled:opacity-40"
+                aria-label={`Empty ${supply.label}`}
+                disabled={supply.level === 0}
+                onClick={() => startSampleTankRun(supply.label, 'drain')}
+              >
+                Empty
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost min-h-11 px-2 text-xs disabled:opacity-40"
+                aria-label={`Refill ${supply.label}`}
+                disabled={supply.level === 100}
+                onClick={() => startSampleTankRun(supply.label, 'refill')}
+              >
+                Refill
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
 }

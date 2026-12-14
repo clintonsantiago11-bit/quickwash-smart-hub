@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { blocksDemoWrite, demoResponse, inDemoMode } from './demo-data.mjs';
+import { sampleTankLevel } from './sample-tanks.mjs';
 
 test('sample totals agree with the demo transactions and dashboard', () => {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', dateStyle: 'short' }).format(new Date());
@@ -34,4 +35,14 @@ test('December 10 filters return the planned cycle groups at Manila times', () =
   assert.deepEqual(early.map(item => item.cycle), ['Wash', 'Soap', 'Wash', 'Dry', 'Wash', 'Wash', 'Wash']);
   assert.equal(early[0].time, '2026-12-10 18:00:00');
   assert.equal(early.at(-1).time, '2026-12-10 18:20:00');
+});
+
+test('tank animation advances five points every half-second and ends at empty or full', () => {
+  assert.equal(sampleTankLevel(76, 'drain', 0), 71);
+  assert.equal(sampleTankLevel(76, 'drain', 499), 71);
+  assert.equal(sampleTankLevel(76, 'drain', 500), 66);
+  assert.equal(sampleTankLevel(76, 'drain', 7500), 0);
+  assert.equal(sampleTankLevel(0, 'refill', 9000), 95);
+  assert.equal(sampleTankLevel(0, 'refill', 9500), 100);
+  assert.equal(sampleTankLevel(98, 'refill', 500), 100);
 });

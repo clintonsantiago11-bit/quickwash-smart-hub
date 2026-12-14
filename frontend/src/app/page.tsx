@@ -1,6 +1,7 @@
 "use client";
 
 import Header from '@/components/Header';
+import { SupplyGauge } from '@/components/SupplyGauge';
 import { 
   TrendingUp, 
   Waves, 
@@ -17,12 +18,12 @@ import { refreshState } from '@/lib/refresh-state';
 import { api } from '@/lib/api';
 import { inDemoMode } from '@/lib/demo-data.mjs';
 import { socketService } from '@/lib/socket';
+import { getSampleTanks, initialSampleTanks, subscribeToSampleTanks } from '@/lib/sample-tanks.mjs';
 import {
   naekUsage,
   type NaekActivity,
   normalizeSupplies,
   resolveBayStatus,
-  stepTankLevel,
   type BayStatus,
   type SupplyItem,
 } from '@/lib/dashboard';
@@ -76,7 +77,7 @@ export default function DashboardPage() {
 
   const [supplies, setSupplies] = useState<SupplyItem[]>(() => normalizeSupplies(undefined));
   const sampleMode = useSyncExternalStore(subscribeToSampleMode, inDemoMode, sampleModeOnServer);
-  const [sampleTankLevels, setSampleTankLevels] = useState<Record<string, number>>({});
+  const sampleTanks = useSyncExternalStore(sampleMode ? subscribeToSampleTanks : subscribeToSampleMode, getSampleTanks, () => initialSampleTanks);
 
   const [flowRate, setFlowRate] = useState<number | null>(null);
   const [temperature, setTemperature] = useState<number | null>(null);
@@ -464,36 +465,9 @@ export default function DashboardPage() {
               
               <p className="mb-6 text-sm text-[var(--text-muted)]">{readingStatus(levelsAt)}</p>
               <div className="space-y-8">
-                {supplies.map(supply => {
-                  const level = sampleMode ? sampleTankLevels[supply.label] ?? supply.level : supply.level;
-                  return <div key={supply.label} className="space-y-3">
-                    <div className="flex justify-between items-center text-xs font-bold uppercase tracking-wider">
-                      <span className="text-[var(--text-secondary)]">{supply.label}</span>
-                      <span aria-live={sampleMode ? 'polite' : 'off'} className="text-[var(--text-muted)]">
-                        {level === null ? '—' : `${level}%`}
-                      </span>
-                    </div>
-                    <div role={level === null ? undefined : 'meter'} aria-label={supply.label} aria-valuemin={0}
-                      aria-valuemax={100} aria-valuenow={level ?? undefined}
-                      className="h-2 w-full bg-[var(--bg-input)] rounded-full overflow-hidden border border-[var(--border)]">
-                      <div className="h-full rounded-full transition-[width] duration-[2500ms] motion-reduce:transition-none"
-                        style={{ width: `${level ?? 0}%`, backgroundColor: supply.color }} />
-                    </div>
-                    {sampleMode && level !== null && <div className="grid grid-cols-2 gap-2">
-                      {(['drain', 'refill'] as const).map(action => (
-                        <button key={action} type="button" className="btn btn-ghost min-h-11 px-2 text-xs disabled:opacity-40"
-                          aria-label={`${action === 'drain' ? 'Drain' : 'Refill'} ${supply.label} by 5%`}
-                          disabled={action === 'drain' ? level === 0 : level === 100}
-                          onClick={() => setSampleTankLevels(current => ({
-                            ...current,
-                            [supply.label]: stepTankLevel(current[supply.label] ?? level, action),
-                          }))}>
-                          {action === 'drain' ? 'Drain 5%' : 'Refill 5%'}
-                        </button>
-                      ))}
-                    </div>}
-                  </div>;
-                })}
+                {(sampleMode ? normalizeSupplies(sampleTanks) : supplies).map(supply => (
+                  <SupplyGauge key={supply.label} supply={supply} sample={sampleMode} />
+                ))}
               </div>
 
               <div className="mt-12 pt-8 border-t border-[var(--border)] grid grid-cols-2 gap-4">
