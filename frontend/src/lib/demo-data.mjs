@@ -31,6 +31,19 @@ const alerts = [
 ];
 
 const amounts = [50, 30, 20, 50, 30, 50, 20, 30, 50, 20, 50, 30, 50, 50, 20, 30, 50, 20];
+const recordingDay = '2026-12-10';
+/** @type {[string, string, number][]} */
+const sampleSchedule = [
+  ['06:00:00', 'Wash', 20], ['06:03:00', 'Soap', 30], ['06:06:00', 'Wash', 20],
+  ['06:09:00', 'Dry', 50], ['06:12:00', 'Wash', 20], ['06:16:00', 'Wash', 20], ['06:20:00', 'Wash', 20],
+  ['07:13:00', 'Wash', 20], ['07:13:00', 'Soap', 30], ['07:13:00', 'Wash', 20],
+  ['07:13:00', 'Wash', 20], ['07:13:00', 'Dry', 50],
+];
+const scheduledPayments = sampleSchedule.map(([time, cycle, amount], index) => ({
+  id: 'TXN-' + (901001 + index), day: recordingDay, time: recordingDay + ' ' + time,
+  cycle, amount, method: 'Coin',
+})).sort((left, right) => right.time.localeCompare(left.time));
+
 const collected = amounts.reduce((total, amount) => total + amount, 0);
 const supplyLevels = [76, 18, 63];
 const currency = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' });
@@ -99,13 +112,14 @@ export function demoResponse(path) {
     const day = shopDay(now);
     const from = params.get('from');
     const to = params.get('to');
-    const included = (!from || day >= from) && (!to || day <= to);
     const page = Math.max(1, Math.trunc(Number(params.get('page'))) || 1);
-    const data = included && page === 1 ? amounts.map((amount, index) => ({
-      id: 'DEMO-' + String(index + 1).padStart(3, '0'), amount, method: 'Coin',
+    const current = day === recordingDay ? [] : amounts.map((amount, index) => ({
+      id: 'TXN-' + (902001 + index), day, amount, method: 'Coin',
       time: new Date(now.getTime() - index * 3 * 60000).toLocaleString('en-PH', { timeZone: 'Asia/Manila' }),
-    })) : [];
-    return { data, current_page: page, last_page: 1, total: included ? amounts.length : 0 };
+    }));
+    const chronological = day < recordingDay ? [...scheduledPayments, ...current] : [...current, ...scheduledPayments];
+    const matched = chronological.filter(row => (!from || row.day >= from) && (!to || row.day <= to));
+    return { data: page === 1 ? matched : [], current_page: page, last_page: 1, total: matched.length, sample: true };
   }
 
   if (pathname === '/analytics/revenue') {

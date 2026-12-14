@@ -7,8 +7,8 @@ import { inDemoMode } from '@/lib/demo-data.mjs';
 import { exportRows } from '@/lib/export';
 import { usePolling } from '@/lib/usePolling';
 
-type Transaction = { id: string; amount: number; method: string; time: string };
-type Result = { data: Transaction[]; current_page: number; last_page: number; total: number };
+type Transaction = { id: string; amount: number; method: string; time: string; cycle?: string };
+type Result = { data: Transaction[]; current_page: number; last_page: number; total: number; sample?: boolean };
 const currency = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' });
 const emptyFilters = { from: '', to: '' };
 
@@ -65,7 +65,8 @@ export default function TransactionsPage() {
     try {
       await exportRows(page.data.map(row => ({
         Transaction: row.id, Time: row.time, Method: row.method, 'Amount (PHP)': row.amount,
-      })), `${inDemoMode() ? "demo-" : ""}quickwash-transactions-page-${page.current_page}`, 'csv');
+        ...(page.sample ? { Cycle: row.cycle ?? '', Source: 'Sample' } : {}),
+      })), `${inDemoMode() ? "sample-" : ""}quickwash-transactions-page-${page.current_page}`, 'csv');
     } catch {
       setExportFailed(true);
     }
@@ -93,7 +94,7 @@ export default function TransactionsPage() {
       </form>
       <section className="card space-y-4 p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-semibold">{page ? `${page.total} payments` : 'Payment history'}</h2>
+          <h2 className="font-semibold">{page ? `${page.total} ${page.sample ? 'sample ' : ''}payments` : 'Payment history'}</h2>
           <button disabled={failed || !page?.data.length} onClick={download} className="btn btn-ghost min-h-11 px-4 disabled:opacity-50">Export this page</button>
         </div>
         {exportFailed && <p role="alert">Could not export this page. Try again.</p>}
@@ -104,7 +105,7 @@ export default function TransactionsPage() {
           {page.data.map(row => <li key={row.id} className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 py-3 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-center">
             <span className="font-medium">{row.id}</span>
             <span className="text-right font-semibold tabular-nums sm:order-last">{currency.format(row.amount)}</span>
-            <span className="text-sm text-[var(--text-muted)]">{row.method}</span>
+            <span className="text-sm text-[var(--text-muted)]">{row.cycle ? `${row.method} · ${row.cycle}` : row.method}</span>
             <span className="text-right text-sm text-[var(--text-muted)] sm:text-left">{row.time}</span>
           </li>)}
         </ul>}

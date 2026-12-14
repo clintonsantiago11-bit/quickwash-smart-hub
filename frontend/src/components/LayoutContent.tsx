@@ -6,7 +6,6 @@ import { useUI } from "@/providers/UIProvider";
 import { useRouter, usePathname } from 'next/navigation';
 import { useEffect } from 'react';
 import { hasStoredSession } from '@/lib/api';
-import { inDemoMode } from '@/lib/demo-data.mjs';
 
 export default function LayoutContent({ children }: { children: React.ReactNode }) {
   const { isSidebarCollapsed } = useUI();
@@ -30,8 +29,6 @@ export default function LayoutContent({ children }: { children: React.ReactNode 
     }
   }, [pathname, router]);
 
-  const demo = mounted && inDemoMode();
-
   if (pathname === '/login') {
     return <>{children}</>;
   }
@@ -47,9 +44,6 @@ export default function LayoutContent({ children }: { children: React.ReactNode 
             : '0px'
         }}
       >
-        {demo && <p role="status" className="border-b border-[var(--border)] bg-[var(--warning-muted)] px-4 py-2 text-xs">
-          Showing sample equipment and sales data. Manage this in Settings.
-        </p>}
         {children}
       </div>
     </div>

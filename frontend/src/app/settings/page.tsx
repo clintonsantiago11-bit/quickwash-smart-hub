@@ -525,9 +525,12 @@ const sampleModeOnServer = () => false;
 
 function SampleDataButton() {
   const enabled = useSyncExternalStore(subscribeToSampleMode, inDemoMode, sampleModeOnServer);
-  return <div className="mb-3 flex justify-end">
-    <button type="button" className="btn btn-ghost min-h-10 px-3 text-xs" onClick={() => toggleDemoMode()}>
-      {enabled ? 'Use live data' : 'Use sample data'}
-    </button>
-  </div>;
+  return <details className="mb-3 text-right text-xs">
+    <summary className="inline-block cursor-pointer select-none py-2 text-[var(--text-muted)]">Display options</summary>
+    <div>
+      <button type="button" className="btn btn-ghost min-h-10 px-3 text-xs" onClick={() => toggleDemoMode()}>
+        {enabled ? 'Use live data' : 'Use sample data'}
+      </button>
+    </div>
+  </details>;
 }

@@ -467,7 +467,7 @@ export default function DashboardPage() {
                     </div>
                     <div className="h-2 w-full bg-[var(--bg-input)] rounded-full overflow-hidden border border-[var(--border)]">
                       <div 
-                        className="h-full rounded-full transition-all duration-1000"
+                        className="h-full rounded-full transition-[width] duration-[2500ms] motion-reduce:transition-none"
                         style={{ width: `${supply.level === null ? 0 : supply.level}%`, backgroundColor: supply.color }}
                       />
                     </div>
