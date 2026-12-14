@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { CREDIT_ONLY, queueSamplePayment, SAMPLE_PAYMENT_DELAY_MS, SAMPLE_PRICE, SAMPLE_TRANSACTION_TYPES } from '@/lib/sample-payments.mjs';
 import { SupplyGauge } from '@/components/SupplyGauge';
 import { normalizeSupplies } from '@/lib/dashboard';
-import { getSampleTanks, initialSampleTanks, startSampleTankRun, subscribeToSampleTanks } from '@/lib/sample-tanks.mjs';
+import { getSampleTanks, initialSampleTanks, SAMPLE_TANK_FULL_DELAY_MS, startSampleTankRun, subscribeToSampleTanks } from '@/lib/sample-tanks.mjs';
 import { inDemoMode, toggleDemoMode } from '@/lib/demo-data.mjs';
 import { Settings as SettingsIcon, Save, CheckCircle, AlertTriangle, Info, User } from 'lucide-react';
 import { useState, useEffect, useRef, useCallback, useSyncExternalStore } from 'react';
@@ -550,7 +550,13 @@ function TankControls() {
 
   return (
     <section aria-labelledby="tank-controls" className="card mb-4 p-4 sm:mb-6 sm:p-6">
-      <h2 id="tank-controls" className="mb-4 font-display font-bold">Tank Controls</h2>
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 id="tank-controls" className="font-display font-bold">Tank Controls</h2>
+          <p className="mt-1 text-sm text-[var(--text-muted)]">Empty and Refill start after {SAMPLE_TANK_FULL_DELAY_MS / 1000} seconds.</p>
+        </div>
+        <Link href="/" className="btn btn-ghost min-h-10 px-3 text-xs">View dashboard</Link>
+      </div>
       <div className="grid gap-3 sm:grid-cols-3">
         {normalizeSupplies(tanks).map(supply => (
           <div key={supply.label} className="space-y-3 rounded-xl border border-[var(--border)] p-3">

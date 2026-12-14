@@ -1,4 +1,5 @@
 export const SAMPLE_TANK_STEP_MS = 500;
+export const SAMPLE_TANK_FULL_DELAY_MS = 5000;
 
 export const initialSampleTanks = [
   { label: 'Water Tank', level: 76 },
@@ -7,7 +8,7 @@ export const initialSampleTanks = [
 ];
 
 /** @typedef {'drain' | 'refill'} TankAction */
-/** @typedef {{ level: number, target: number, startedAt: number }} TankRun */
+/** @typedef {{ level: number, target: number, startsAt: number }} TankRun */
 /** @type {Map<string, TankRun>} */
 const runs = new Map();
 /** @type {Set<() => void>} */
@@ -19,7 +20,7 @@ let timer;
 
 /** @param {number} from @param {number} target @param {number} elapsedMs */
 export function sampleTankLevel(from, target, elapsedMs) {
-  const steps = 1 + Math.floor(elapsedMs / SAMPLE_TANK_STEP_MS);
+  const steps = Math.max(0, 1 + Math.floor(elapsedMs / SAMPLE_TANK_STEP_MS));
   return from + Math.sign(target - from) * Math.min(Math.abs(target - from), 5 * steps);
 }
 
@@ -41,7 +42,12 @@ function advanceTanks() {
     const run = runs.get(tank.label);
     if (!run) return tank;
 
-    const elapsed = now - run.startedAt;
+    const elapsed = now - run.startsAt;
+    if (elapsed < 0) {
+      nextStep = Math.min(nextStep, -elapsed);
+      return tank;
+    }
+
     const level = sampleTankLevel(run.level, run.target, elapsed);
     if (level === run.target) {
       runs.delete(tank.label);
@@ -67,6 +73,7 @@ export function startSampleTankRun(label, action, amount = 100) {
   const target = Math.max(0, Math.min(100, tank.level + (action === 'drain' ? -amount : amount)));
   if (tank.level === target || runs.get(label)?.target === target) return;
 
-  runs.set(label, { level: tank.level, target, startedAt: performance.now() });
+  const delay = amount === 100 ? SAMPLE_TANK_FULL_DELAY_MS : 0;
+  runs.set(label, { level: tank.level, target, startsAt: performance.now() + delay });
   advanceTanks();
 }

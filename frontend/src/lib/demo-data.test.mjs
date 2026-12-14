@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { blocksDemoWrite, demoResponse, inDemoMode } from './demo-data.mjs';
-import { sampleTankLevel } from './sample-tanks.mjs';
+import { getSampleTanks, sampleTankLevel, startSampleTankRun } from './sample-tanks.mjs';
 import { CREDIT_ONLY, getReadySamplePayments, queueSamplePayment } from './sample-payments.mjs';
 
 test('sample totals agree with the demo transactions and dashboard', () => {
@@ -113,4 +113,37 @@ test('queued sample payments become available after five seconds and respect the
     today_transactions: before.today_transactions + 4,
     available_credit: 0,
   });
+});
+
+test('full tank runs wait five seconds and partial runs start immediately', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+
+  function advance(ms) {
+    now += ms;
+    t.mock.timers.tick(ms);
+  }
+
+  const level = index => getSampleTanks()[index].level;
+  startSampleTankRun('Soap Tank A', 'drain');
+  startSampleTankRun('Soap Tank B', 'refill', 25);
+  assert.equal(level(1), 18);
+  assert.equal(level(2), 68);
+
+  advance(4999);
+  assert.equal(level(1), 18);
+  assert.equal(level(2), 88);
+  advance(1);
+  assert.equal(level(1), 13);
+  advance(1500);
+  assert.equal(level(1), 0);
+
+  startSampleTankRun('Soap Tank A', 'refill');
+  advance(4999);
+  assert.equal(level(1), 0);
+  advance(1);
+  assert.equal(level(1), 5);
+  advance(9500);
+  assert.equal(level(1), 100);
 });
