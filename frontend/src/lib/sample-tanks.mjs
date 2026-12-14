@@ -7,7 +7,7 @@ export const initialSampleTanks = [
 ];
 
 /** @typedef {'drain' | 'refill'} TankAction */
-/** @typedef {{ level: number, action: TankAction, startedAt: number }} TankRun */
+/** @typedef {{ level: number, target: number, startedAt: number }} TankRun */
 /** @type {Map<string, TankRun>} */
 const runs = new Map();
 /** @type {Set<() => void>} */
@@ -17,11 +17,10 @@ let tanks = initialSampleTanks;
 /** @type {ReturnType<typeof setTimeout> | undefined} */
 let timer;
 
-/** @param {number} from @param {TankAction} action @param {number} elapsedMs */
-export function sampleTankLevel(from, action, elapsedMs) {
+/** @param {number} from @param {number} target @param {number} elapsedMs */
+export function sampleTankLevel(from, target, elapsedMs) {
   const steps = 1 + Math.floor(elapsedMs / SAMPLE_TANK_STEP_MS);
-  const level = from + (action === 'drain' ? -5 : 5) * steps;
-  return Math.max(0, Math.min(100, level));
+  return from + Math.sign(target - from) * Math.min(Math.abs(target - from), 5 * steps);
 }
 
 export function getSampleTanks() {
@@ -43,8 +42,8 @@ function advanceTanks() {
     if (!run) return tank;
 
     const elapsed = now - run.startedAt;
-    const level = sampleTankLevel(run.level, run.action, elapsed);
-    if (level === (run.action === 'drain' ? 0 : 100)) {
+    const level = sampleTankLevel(run.level, run.target, elapsed);
+    if (level === run.target) {
       runs.delete(tank.label);
     } else {
       nextStep = Math.min(nextStep, SAMPLE_TANK_STEP_MS - elapsed % SAMPLE_TANK_STEP_MS);
@@ -59,12 +58,15 @@ function advanceTanks() {
   if (Number.isFinite(nextStep)) timer = setTimeout(advanceTanks, Math.ceil(nextStep));
 }
 
-/** @param {string} label @param {TankAction} action */
-export function startSampleTankRun(label, action) {
+/** @param {string} label @param {TankAction} action @param {number} [amount] */
+export function startSampleTankRun(label, action, amount = 100) {
   advanceTanks();
   const tank = tanks.find(item => item.label === label);
-  if (!tank || runs.get(label)?.action === action || tank.level === (action === 'drain' ? 0 : 100)) return;
+  if (!tank) return;
 
-  runs.set(label, { level: tank.level, action, startedAt: performance.now() });
+  const target = Math.max(0, Math.min(100, tank.level + (action === 'drain' ? -amount : amount)));
+  if (tank.level === target || runs.get(label)?.target === target) return;
+
+  runs.set(label, { level: tank.level, target, startedAt: performance.now() });
   advanceTanks();
 }

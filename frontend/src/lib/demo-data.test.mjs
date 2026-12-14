@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { blocksDemoWrite, demoResponse, inDemoMode } from './demo-data.mjs';
 import { sampleTankLevel } from './sample-tanks.mjs';
+import { getReadySamplePayments, queueSamplePayment } from './sample-payments.mjs';
 
 test('sample totals agree with the demo transactions and dashboard', () => {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', dateStyle: 'short' }).format(new Date());
@@ -38,11 +39,55 @@ test('December 10 filters return the planned cycle groups at Manila times', () =
 });
 
 test('tank animation advances five points every half-second and ends at empty or full', () => {
-  assert.equal(sampleTankLevel(76, 'drain', 0), 71);
-  assert.equal(sampleTankLevel(76, 'drain', 499), 71);
-  assert.equal(sampleTankLevel(76, 'drain', 500), 66);
-  assert.equal(sampleTankLevel(76, 'drain', 7500), 0);
-  assert.equal(sampleTankLevel(0, 'refill', 9000), 95);
-  assert.equal(sampleTankLevel(0, 'refill', 9500), 100);
-  assert.equal(sampleTankLevel(98, 'refill', 500), 100);
+  assert.equal(sampleTankLevel(76, 0, 0), 71);
+  assert.equal(sampleTankLevel(76, 0, 499), 71);
+  assert.equal(sampleTankLevel(76, 0, 500), 66);
+  assert.equal(sampleTankLevel(76, 0, 7500), 0);
+  assert.equal(sampleTankLevel(0, 100, 9000), 95);
+  assert.equal(sampleTankLevel(0, 100, 9500), 100);
+  assert.equal(sampleTankLevel(98, 100, 500), 100);
+});
+
+test('partial tank animations stop at their 25-point target', () => {
+  assert.equal(sampleTankLevel(76, 51, 500), 66);
+  assert.equal(sampleTankLevel(76, 51, 2500), 51);
+  assert.equal(sampleTankLevel(51, 76, 2500), 76);
+});
+
+test('cycle and date filters combine for the scheduled transactions', () => {
+  const query = '/vending/transactions?from=2026-12-10&to=2026-12-10';
+  for (const [cycle, count] of [['Wash', 8], ['Soap', 2], ['Dry', 2]]) {
+    const result = demoResponse(query + '&cycle=' + cycle);
+    assert.equal(result.total, count);
+    assert.ok(result.data.every(row => row.cycle === cycle));
+  }
+});
+
+test('queued sample payments become available after five seconds and respect the cycle filter', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-14T10:00:00Z') });
+  const storage = new Map();
+  globalThis.window = {
+    sessionStorage: {
+      getItem: key => storage.get(key),
+      setItem: (key, value) => storage.set(key, value),
+    },
+  };
+  t.after(() => { delete globalThis.window; });
+
+  const before = demoResponse('/vending/stats');
+  const wash = queueSamplePayment('Wash');
+  const soap = queueSamplePayment('Soap');
+  t.mock.timers.tick(4999);
+  assert.deepEqual(getReadySamplePayments(Date.now()), []);
+  assert.deepEqual(demoResponse('/vending/stats'), before);
+  t.mock.timers.tick(1);
+  assert.deepEqual(getReadySamplePayments(Date.now()).map(payment => payment.id), [soap.id, wash.id]);
+  const result = demoResponse('/vending/transactions?from=2026-12-14&to=2026-12-14&cycle=Soap');
+  assert.equal(result.data[0].id, soap.id);
+  assert.equal(result.data[0].newlyAdded, true);
+  assert.ok(result.data.every(row => row.cycle === 'Soap'));
+  assert.deepEqual(demoResponse('/vending/stats'), {
+    today_collected: before.today_collected + 50,
+    today_transactions: before.today_transactions + 2,
+  });
 });

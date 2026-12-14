@@ -1,4 +1,5 @@
 import { getSampleTanks } from './sample-tanks.mjs';
+import { getReadySamplePayments, SAMPLE_CYCLE_PRICES, SAMPLE_PAYMENT_DELAY_MS } from './sample-payments.mjs';
 
 const storageKey = 'quickwash.demo';
 
@@ -61,6 +62,19 @@ export function demoResponse(path) {
   const now = new Date();
   const recordedAt = now.toISOString();
 
+  const day = shopDay(now);
+  const payments = getReadySamplePayments(now.getTime()).map(({ id, cycle, availableAt }) => {
+    const paidAt = new Date(availableAt);
+    return {
+      id, cycle, day: shopDay(paidAt), amount: SAMPLE_CYCLE_PRICES[cycle], method: 'Coin',
+      time: paidAt.toLocaleString('en-PH', { timeZone: 'Asia/Manila' }),
+      newlyAdded: now.getTime() - availableAt < SAMPLE_PAYMENT_DELAY_MS,
+    };
+  });
+  const otherToday = day === recordingDay ? scheduledPayments.map(row => row.amount) : amounts;
+  const todayPayments = [...otherToday, ...payments.filter(row => row.day === day).map(row => row.amount)];
+  const todayTotal = todayPayments.reduce((sum, amount) => sum + amount, 0);
+
   if (pathname === '/devices') {
     return devices.map(device => ({ ...device, ip: null, uptime: device.status === 'online' ? '3h 20m' : '0m',
       lastPing: device.status === 'online' ? 'just now' : '35 minutes ago',
@@ -97,8 +111,8 @@ export function demoResponse(path) {
   if (pathname === '/dashboard/stats') {
     return {
       stats: [
-        { label: "Today's Revenue", value: currency.format(collected) },
-        { label: 'Washes Today', value: String(amounts.length) },
+        { label: "Today's Revenue", value: currency.format(todayTotal) },
+        { label: 'Washes Today', value: String(todayPayments.length) },
         { label: 'Devices Online', value: '3', subValue: '/ 4' },
         { label: 'Active Alerts', value: String(alerts.length) },
       ],
@@ -108,19 +122,20 @@ export function demoResponse(path) {
     };
   }
 
-  if (pathname === '/vending/stats') return { today_collected: collected, today_transactions: amounts.length };
+  if (pathname === '/vending/stats') return { today_collected: todayTotal, today_transactions: todayPayments.length };
 
   if (pathname === '/vending/transactions') {
-    const day = shopDay(now);
+    const cycle = params.get('cycle');
     const from = params.get('from');
     const to = params.get('to');
     const page = Math.max(1, Math.trunc(Number(params.get('page'))) || 1);
     const current = day === recordingDay ? [] : amounts.map((amount, index) => ({
       id: 'TXN-' + (902001 + index), day, amount, method: 'Coin',
+      cycle: amount === SAMPLE_CYCLE_PRICES.Wash ? 'Wash' : amount === SAMPLE_CYCLE_PRICES.Soap ? 'Soap' : 'Dry',
       time: new Date(now.getTime() - index * 3 * 60000).toLocaleString('en-PH', { timeZone: 'Asia/Manila' }),
     }));
-    const chronological = day < recordingDay ? [...scheduledPayments, ...current] : [...current, ...scheduledPayments];
-    const matched = chronological.filter(row => (!from || row.day >= from) && (!to || row.day <= to));
+    const chronological = [...payments, ...current, ...scheduledPayments].sort((a, b) => b.day.localeCompare(a.day));
+    const matched = chronological.filter(row => (!from || row.day >= from) && (!to || row.day <= to) && (!cycle || row.cycle === cycle));
     return { data: page === 1 ? matched : [], current_page: page, last_page: 1, total: matched.length, sample: true };
   }
 
@@ -129,10 +144,10 @@ export function demoResponse(path) {
     const days = Math.max(1, Math.min(90, Math.trunc(requested)));
     return Array.from({ length: days }, (_, index) => {
       const age = days - index - 1;
-      const washes = age ? 11 + (age * 7 % 17) : amounts.length;
+      const washes = age ? 11 + (age * 7 % 17) : todayPayments.length;
       return { day: new Date(now.getTime() - age * 86400000).toLocaleDateString('en-PH', {
         month: 'short', day: 'numeric', timeZone: 'Asia/Manila',
-      }), washes, revenue: age ? washes * (25 + age % 5 * 5) : collected };
+      }), washes, revenue: age ? washes * (25 + age % 5 * 5) : todayTotal };
     });
   }
 

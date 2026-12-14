@@ -1,6 +1,8 @@
 "use client";
 
 import Header from '@/components/Header';
+import Link from 'next/link';
+import { queueSamplePayment, SAMPLE_PAYMENT_DELAY_MS } from '@/lib/sample-payments.mjs';
 import { SupplyGauge } from '@/components/SupplyGauge';
 import { normalizeSupplies } from '@/lib/dashboard';
 import { getSampleTanks, initialSampleTanks, startSampleTankRun, subscribeToSampleTanks } from '@/lib/sample-tanks.mjs';
@@ -538,7 +540,7 @@ function DisplayOptions() {
           </button>
         </div>
       </details>
-      {enabled && <TankControls />}
+      {enabled && <><TankControls /><TransactionControls /></>}
     </>
   );
 }
@@ -554,28 +556,58 @@ function TankControls() {
           <div key={supply.label} className="space-y-3 rounded-xl border border-[var(--border)] p-3">
             <SupplyGauge supply={supply} sample />
             <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                className="btn btn-ghost min-h-11 px-2 text-xs disabled:opacity-40"
-                aria-label={`Empty ${supply.label}`}
-                disabled={supply.level === 0}
-                onClick={() => startSampleTankRun(supply.label, 'drain')}
-              >
-                Empty
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost min-h-11 px-2 text-xs disabled:opacity-40"
-                aria-label={`Refill ${supply.label}`}
-                disabled={supply.level === 100}
-                onClick={() => startSampleTankRun(supply.label, 'refill')}
-              >
-                Refill
-              </button>
+              {([
+                { label: 'Empty', action: 'drain' },
+                { label: 'Refill', action: 'refill' },
+                { label: 'Remove 25%', action: 'drain', amount: 25 },
+                { label: 'Refill 25%', action: 'refill', amount: 25 },
+              ] as const).map(({ label, action, ...option }) => (
+                <button
+                  key={label}
+                  type="button"
+                  className="btn btn-ghost min-h-11 px-2 text-xs disabled:opacity-40"
+                  aria-label={`${label} · ${supply.label}`}
+                  disabled={supply.level === (action === 'drain' ? 0 : 100)}
+                  onClick={() => startSampleTankRun(supply.label, action, 'amount' in option ? option.amount : undefined)}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
           </div>
         ))}
       </div>
+    </section>
+  );
+}
+
+function TransactionControls() {
+  const [message, setMessage] = useState('');
+  const feedbackTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  useEffect(() => () => clearTimeout(feedbackTimer.current), []);
+
+  function addTransaction(cycle: Parameters<typeof queueSamplePayment>[0]) {
+    queueSamplePayment(cycle);
+    clearTimeout(feedbackTimer.current);
+    setMessage(`${cycle} payment will appear in 5 seconds.`);
+    feedbackTimer.current = setTimeout(() => setMessage(`${cycle} payment added.`), SAMPLE_PAYMENT_DELAY_MS);
+  }
+
+  return (
+    <section aria-labelledby="transaction-controls" className="card mb-4 p-4 sm:mb-6 sm:p-6">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <h2 id="transaction-controls" className="font-display font-bold">Add a Transaction</h2>
+        <Link href="/vending" className="btn btn-ghost min-h-10 px-3 text-xs">View transactions</Link>
+      </div>
+      <div className="grid grid-cols-3 gap-2 sm:gap-3">
+        {(['Wash', 'Soap', 'Dry'] as const).map(cycle => (
+          <button key={cycle} type="button" className="btn btn-ghost min-h-11 px-2 text-sm" onClick={() => addTransaction(cycle)}>
+            {cycle}
+          </button>
+        ))}
+      </div>
+      <p role="status" className="mt-3 min-h-5 text-sm text-[var(--text-muted)]">{message}</p>
     </section>
   );
 }

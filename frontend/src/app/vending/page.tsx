@@ -1,18 +1,22 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Header from '@/components/Header';
 import { api } from '@/lib/api';
 import { inDemoMode } from '@/lib/demo-data.mjs';
+import { subscribeToSamplePayments } from '@/lib/sample-payments.mjs';
 import { exportRows } from '@/lib/export';
 import { usePolling } from '@/lib/usePolling';
 
-type Transaction = { id: string; amount: number; method: string; time: string; cycle?: string };
+type Transaction = { id: string; amount: number; method: string; time: string; cycle?: string; newlyAdded?: boolean };
 type Result = { data: Transaction[]; current_page: number; last_page: number; total: number; sample?: boolean };
 const currency = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' });
-const emptyFilters = { from: '', to: '' };
+const emptyFilters = { from: '', to: '', cycle: '' };
+const subscribeToSampleMode = () => () => {};
+const sampleModeOnServer = () => false;
 
 export default function TransactionsPage() {
+  const sampleMode = useSyncExternalStore(subscribeToSampleMode, inDemoMode, sampleModeOnServer);
   const refreshPage = useRef<(() => void) | null>(null);
   const [filters, setFilters] = useState(emptyFilters);
   const [query, setQuery] = useState({ ...emptyFilters, page: 1 });
@@ -30,7 +34,7 @@ export default function TransactionsPage() {
   useEffect(() => {
     let cancelled = false;
     const params = new URLSearchParams({ page: String(query.page) });
-    for (const key of ['from', 'to'] as const) {
+    for (const key of ['from', 'to', 'cycle'] as const) {
       if (query[key]) params.set(key, query[key]);
     }
     let pending = false;
@@ -49,9 +53,13 @@ export default function TransactionsPage() {
         pending = false;
       }
     };
+    const unsubscribe = inDemoMode() ? subscribeToSamplePayments(() => {
+      void loadPage();
+      void api.getVendingStats().then(setToday).catch(() => {});
+    }) : undefined;
     refreshPage.current = query.page === 1 ? loadPage : null;
     void loadPage();
-    return () => { cancelled = true; refreshPage.current = null; };
+    return () => { cancelled = true; refreshPage.current = null; unsubscribe?.(); };
   }, [query]);
 
   usePolling(() => {
@@ -89,6 +97,20 @@ export default function TransactionsPage() {
         <label className="grid gap-1 text-sm">Through
           <input type="date" value={filters.to} min={filters.from || undefined} onChange={event => setFilters({ ...filters, to: event.target.value })} className="min-h-11 rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-3" />
         </label>
+        {sampleMode && <div className="grid gap-1 text-sm">
+          <label htmlFor="transaction-cycle">Cycle</label>
+          <select
+            id="transaction-cycle"
+            value={filters.cycle}
+            onChange={event => setFilters({ ...filters, cycle: event.target.value })}
+            className="min-h-11 rounded-lg border border-[var(--border)] bg-[var(--bg-input)] px-3"
+          >
+            <option value="">All cycles</option>
+            <option value="Wash">Wash</option>
+            <option value="Soap">Soap</option>
+            <option value="Dry">Dry</option>
+          </select>
+        </div>}
         <button type="submit" className="btn btn-primary min-h-11 px-4">Apply filters</button>
         <button type="button" onClick={() => { setFilters(emptyFilters); setQuery({ ...emptyFilters, page: 1 }); }} className="btn btn-ghost min-h-11 px-4">Clear</button>
       </form>
@@ -102,7 +124,7 @@ export default function TransactionsPage() {
         {!page && !failed && <p role="status">Loading payments…</p>}
         {page?.data.length === 0 && <p>No payments match these filters.</p>}
         {!!page?.data.length && <ul className="divide-y divide-[var(--border)]">
-          {page.data.map(row => <li key={row.id} className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 py-3 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-center">
+          {page.data.map(row => <li key={row.id} className={`grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 py-3 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-center ${row.newlyAdded ? 'motion-safe:animate-[fadeIn_0.5s_ease-out_forwards]' : ''}`}>
             <span className="font-medium">{row.id}</span>
             <span className="text-right font-semibold tabular-nums sm:order-last">{currency.format(row.amount)}</span>
             <span className="text-sm text-[var(--text-muted)]">{row.cycle ? `${row.method} · ${row.cycle}` : row.method}</span>
