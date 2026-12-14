@@ -11,7 +11,7 @@ import {
   Square,
   RotateCcw
 } from 'lucide-react';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { refreshState } from '@/lib/refresh-state';
 import { api } from '@/lib/api';
@@ -22,12 +22,15 @@ import {
   type NaekActivity,
   normalizeSupplies,
   resolveBayStatus,
+  stepTankLevel,
   type BayStatus,
   type SupplyItem,
 } from '@/lib/dashboard';
 
 const NAEK_DEVICE_ID = 'naek_carwash_1';
 const BAY_DEVICE_ID = 'esp32_bay_1';
+const subscribeToSampleMode = () => () => {};
+const sampleModeOnServer = () => false;
 
 interface DeviceItem {
   id: string;
@@ -72,6 +75,8 @@ export default function DashboardPage() {
   ]);
 
   const [supplies, setSupplies] = useState<SupplyItem[]>(() => normalizeSupplies(undefined));
+  const sampleMode = useSyncExternalStore(subscribeToSampleMode, inDemoMode, sampleModeOnServer);
+  const [sampleTankLevels, setSampleTankLevels] = useState<Record<string, number>>({});
 
   const [flowRate, setFlowRate] = useState<number | null>(null);
   const [temperature, setTemperature] = useState<number | null>(null);
@@ -459,20 +464,36 @@ export default function DashboardPage() {
               
               <p className="mb-6 text-sm text-[var(--text-muted)]">{readingStatus(levelsAt)}</p>
               <div className="space-y-8">
-                {supplies.map((supply, i) => (
-                  <div key={i} className="space-y-3">
+                {supplies.map(supply => {
+                  const level = sampleMode ? sampleTankLevels[supply.label] ?? supply.level : supply.level;
+                  return <div key={supply.label} className="space-y-3">
                     <div className="flex justify-between items-center text-xs font-bold uppercase tracking-wider">
                       <span className="text-[var(--text-secondary)]">{supply.label}</span>
-                      <span className="text-[var(--text-muted)]">{supply.level === null ? '—' : `${supply.level}%`}</span>
+                      <span aria-live={sampleMode ? 'polite' : 'off'} className="text-[var(--text-muted)]">
+                        {level === null ? '—' : `${level}%`}
+                      </span>
                     </div>
-                    <div className="h-2 w-full bg-[var(--bg-input)] rounded-full overflow-hidden border border-[var(--border)]">
-                      <div 
-                        className="h-full rounded-full transition-[width] duration-[2500ms] motion-reduce:transition-none"
-                        style={{ width: `${supply.level === null ? 0 : supply.level}%`, backgroundColor: supply.color }}
-                      />
+                    <div role={level === null ? undefined : 'meter'} aria-label={supply.label} aria-valuemin={0}
+                      aria-valuemax={100} aria-valuenow={level ?? undefined}
+                      className="h-2 w-full bg-[var(--bg-input)] rounded-full overflow-hidden border border-[var(--border)]">
+                      <div className="h-full rounded-full transition-[width] duration-[2500ms] motion-reduce:transition-none"
+                        style={{ width: `${level ?? 0}%`, backgroundColor: supply.color }} />
                     </div>
-                  </div>
-                ))}
+                    {sampleMode && level !== null && <div className="grid grid-cols-2 gap-2">
+                      {(['drain', 'refill'] as const).map(action => (
+                        <button key={action} type="button" className="btn btn-ghost min-h-11 px-2 text-xs disabled:opacity-40"
+                          aria-label={`${action === 'drain' ? 'Drain' : 'Refill'} ${supply.label} by 5%`}
+                          disabled={action === 'drain' ? level === 0 : level === 100}
+                          onClick={() => setSampleTankLevels(current => ({
+                            ...current,
+                            [supply.label]: stepTankLevel(current[supply.label] ?? level, action),
+                          }))}>
+                          {action === 'drain' ? 'Drain 5%' : 'Refill 5%'}
+                        </button>
+                      ))}
+                    </div>}
+                  </div>;
+                })}
               </div>
 
               <div className="mt-12 pt-8 border-t border-[var(--border)] grid grid-cols-2 gap-4">

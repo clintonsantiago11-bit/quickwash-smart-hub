@@ -31,6 +31,10 @@ export function normalizeSupplies(
   });
 }
 
+export function stepTankLevel(level: number, action: 'drain' | 'refill'): number {
+  return Math.min(100, Math.max(0, level + (action === 'drain' ? -5 : 5)));
+}
+
 export type BayStatus = 'active' | 'available' | 'error';
 
 export type NaekActivity = {

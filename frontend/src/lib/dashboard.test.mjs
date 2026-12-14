@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { normalizeSupplies, resolveBayStatus, naekLastCycle, naekUsage } from './dashboard.ts';
+import { normalizeSupplies, resolveBayStatus, naekLastCycle, naekUsage, stepTankLevel } from './dashboard.ts';
 
 test('normalizeSupplies drops the Wax Tank and keeps only the real gauges', () => {
   const result = normalizeSupplies([
@@ -17,6 +17,13 @@ test('normalizeSupplies drops the Wax Tank and keeps only the real gauges', () =
 test('normalizeSupplies reports missing levels as null instead of inventing values', () => {
   assert.deepEqual(normalizeSupplies(undefined).map((s) => s.level), [null, null, null]);
   assert.deepEqual(normalizeSupplies([]).map((s) => s.label), ['Water Tank', 'Soap Tank A', 'Soap Tank B']);
+});
+
+test('stepTankLevel changes by five percentage points and stops at tank limits', () => {
+  assert.equal(stepTankLevel(76, 'drain'), 71);
+  assert.equal(stepTankLevel(71, 'refill'), 76);
+  assert.equal(stepTankLevel(3, 'drain'), 0);
+  assert.equal(stepTankLevel(98, 'refill'), 100);
 });
 
 test('resolveBayStatus shows available when only the NAEK timer is live', () => {
